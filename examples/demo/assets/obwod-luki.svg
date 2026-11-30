@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240" width="800" height="480" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="400" height="240" fill="#ffffff"/>
+  <g stroke="#1f252b" stroke-width="2.2" fill="none" stroke-linecap="round">
+    <path d="M60 90 V40 H140 M200 40 H240 M300 40 H340 V95 M340 145 V200 H60 V150"/>
+    <rect x="140" y="30" width="60" height="20" fill="#ffffff"/>
+    <path d="M240 40 a7.5 7.5 0 0 1 15 0 a7.5 7.5 0 0 1 15 0 a7.5 7.5 0 0 1 15 0 a7.5 7.5 0 0 1 15 0"/>
+  </g>
+  <g fill="none" stroke="#2463b0" stroke-width="1.6" stroke-dasharray="5 4">
+    <rect x="30" y="90" width="60" height="60" rx="6"/>
+    <rect x="310" y="95" width="60" height="50" rx="6"/>
+  </g>
+  <g fill="#2463b0" font-weight="bold"><text x="54" y="125">?</text><text x="334" y="125">?</text></g>
+  <g fill="#1f252b"><text x="164" y="72">R</text><text x="264" y="72">L</text></g>
+</svg>

@@ -1,0 +1,224 @@
+# giganauka3000 — specyfikacja v0.3
+
+Desktopowa aplikacja do nauki na kolokwia i egzaminy (Windows + macOS, standalone).
+Aplikacja to sama „powłoka”. Materiał do nauki wgrywa się jako **paczki** (`.gnpack`).
+
+Status: zatwierdzone założenia, format paczki v1 · 30.11.2026
+
+---
+
+## 1. Założenia (ustalone)
+
+| Obszar | Decyzja |
+|---|---|
+| Platformy | Windows + macOS, instalatory do pobrania, działa offline |
+| Technologia | **Tauri 2** (Rust) + interfejs w TypeScript (React + Vite) |
+| Odbiorcy | Oskar + znajomi z roku (zamknięta grupa) |
+| Język interfejsu | **tylko polski** (teksty w jednym pliku, EN można dodać później) |
+| Typy pytań | ABCD (jedno-/wielokrotny), fiszki, otwarte z wzorcem, wzór, liczbowe, ułóż w kolejności |
+| Schematy | uzupełnij schemat, wskaż na obrazku, szkic + nakładka wzorca |
+| Zawartość paczki | tekst (Markdown), wzory LaTeX, obrazki (także slajdy), notatki/teoria |
+| Tryby nauki | powtórki w czasie (Leitner), symulacja kolosa, czytanie notatek |
+| Dzielenie paczek | plik `.gnpack` (podwójny klik) **oraz** katalog paczek w aplikacji |
+| Repo kodu aplikacji | **publiczne**, sam kod, zero materiałów |
+| Repo paczek | **prywatne**, dostęp przez logowanie GitHubem |
+| Edytor | pełny edytor paczek w aplikacji (łącznie ze schematami) |
+| Postęp | tylko lokalnie + eksport/import do pliku |
+| Wygląd | grywalizacja: XP, poziomy, serie dni, odznaki |
+| Termin | bez pośpiechu, etapami |
+
+## 2. Architektura
+
+```
+┌─────────────────────── giganauka3000 (Tauri) ───────────────────────┐
+│  UI (React/TS)                                                      │
+│   ├─ Biblioteka paczek   ├─ Tryby nauki    ├─ Edytor paczek         │
+│   ├─ Silnik pytań (renderery typów, sprawdzanie)                    │
+│   └─ Grywalizacja / statystyki                                      │
+│  Rdzeń (Rust)                                                       │
+│   ├─ Import/eksport .gnpack (zip), walidacja schematu               │
+│   ├─ Baza lokalna SQLite: postęp, Leitner, XP, historia             │
+│   ├─ Skojarzenie plików .gnpack (podwójny klik)                     │
+│   ├─ Logowanie GitHub (device flow), token w pęku kluczy systemu    │
+│   └─ Katalog paczek (prywatne repo przez GitHub API) + auto-update  │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+Biblioteki: KaTeX (wzory), markdown-it (notatki), math.js (równoważność wzorów),
+canvas/Konva (szkic, schematy), SQLite przez `tauri-plugin-sql`, `keyring` (token).
+
+## 3. Format paczki `.gnpack`
+
+Archiwum ZIP:
+
+```
+oze-2026.gnpack
+├─ pack.json          ← metadane, działy, pytania
+├─ notes/             ← teoria działów (Markdown + LaTeX)
+│   └─ pv.md
+└─ assets/            ← obrazki (png/jpg/svg), slajdy
+    └─ falownik-schemat.png
+```
+
+### `pack.json` (szkic)
+
+```json
+{
+  "format": "giganauka/1",
+  "meta": {
+    "id": "pwr-w5-oze-2026",
+    "title": "Odnawialne źródła energii",
+    "course": "PWr W5",
+    "author": "Oskar",
+    "version": "1.0.0",
+    "language": "pl",
+    "description": "Kolokwium 1: PV, wiatr, magazyny"
+  },
+  "exam": {
+    "questions": 25,
+    "timeMinutes": 40,
+    "grading": [
+      { "minPercent": 0,  "grade": "2.0" },
+      { "minPercent": 50, "grade": "3.0" },
+      { "minPercent": 60, "grade": "3.5" },
+      { "minPercent": 70, "grade": "4.0" },
+      { "minPercent": 80, "grade": "4.5" },
+      { "minPercent": 90, "grade": "5.0" },
+      { "minPercent": 97, "grade": "5.5" }
+    ]
+  },
+  "sections": [
+    { "id": "pv", "title": "Fotowoltaika", "notes": "notes/pv.md" }
+  ],
+  "items": []
+}
+```
+
+Wszystkie teksty (`q`, `explain`, opcje) to Markdown z LaTeX-em (`$...$`, `$$...$$`).
+Współrzędne na obrazkach są **znormalizowane 0–1**, więc nie zależą od rozdzielczości.
+
+### Pola wspólne każdego pytania
+
+`id` (unikalne, stałe, bo postęp jest do niego przypięty), `section`, `type`, `q`,
+opcjonalnie `image`, `explain`, `tags`, `difficulty` (1–3), `exam` (bool: czy może trafić do symulacji).
+
+### Typy pytań
+
+| `type` | Pola specyficzne | Sprawdzanie |
+|---|---|---|
+| `mcq` | `options[]`, `correct[]` (indeksy), `shuffle` | auto; >1 poprawna → wielokrotny wybór |
+| `flashcard` | `front`, `back` | samoocena: umiem / prawie / nie umiem |
+| `open` | `answer`, `keywords[]` | samoocena + podświetlenie słów kluczowych znalezionych w odpowiedzi |
+| `formula` | `answer` (wyrażenie), `variables` (zakresy), `display` (LaTeX) | auto: równoważność przez podstawienie losowych wartości |
+| `numeric` | `answer`, `unit`, `tolerance` (względna, np. 0.02), opcj. `absTolerance`, `solution` | auto |
+| `order` | `steps[]` w poprawnej kolejności (aplikacja miesza) | auto: porównanie po treści kroków (identyczne kroki są wymienne) |
+| `hotspot` | `image`, `regions[]` (rect/circle/polygon, `correct`) | auto: trafienie kliknięciem w obszar |
+| `fill_schematic` | `image`, `palette[]`, `slots[]` (`x,y,w,h,answer`) | auto: każda luka osobno, wynik częściowy |
+| `sketch` | `reference` (obrazek wzorca), opcj. `background` | rysujesz → nakładka wzorca → samoocena |
+
+Przykłady:
+
+```json
+{ "id": "pv-012", "section": "pv", "type": "formula",
+  "q": "Podaj wzór na moc czynną w układzie trójfazowym.",
+  "answer": "sqrt(3)*U*I*cos(phi)",
+  "variables": { "U": [100, 1000], "I": [1, 100], "phi": [0, 1.5] },
+  "display": "P = \\sqrt{3}\\,U I \\cos\\varphi" }
+
+{ "id": "pv-020", "section": "pv", "type": "fill_schematic",
+  "q": "Uzupełnij schemat instalacji PV on-grid.",
+  "image": "assets/pv-ongrid-luki.png",
+  "palette": ["falownik", "licznik_dwukier", "zabezp_dc", "zabezp_ac", "spd"],
+  "slots": [
+    { "id": "s1", "x": 0.31, "y": 0.42, "w": 0.10, "h": 0.12, "answer": "falownik" },
+    { "id": "s2", "x": 0.62, "y": 0.42, "w": 0.10, "h": 0.12, "answer": "licznik_dwukier" }
+  ] }
+```
+
+Biblioteka symboli elementów (`palette`) jest wbudowana w aplikację, a lista id jest w `schema/symbols.json`
+(rezystor, cewka, kondensator, źródła, transformator, łączniki, zabezpieczenia, falownik, moduł PV…).
+Paczka może dodać własne symbole w polu `symbols` (id → `label` + obrazek z `assets/`).
+
+Dział może mieć opcjonalne pola `group` (np. „Dział 2: Fotowoltaika”, do grupowania w bibliotece) i `color`.
+Pełny, wiążący opis formatu: `schema/pack.schema.json`.
+
+### Narzędzia (folder `tools/`)
+
+| Narzędzie | Do czego |
+|---|---|
+| `python3 tools/validate_pack.py <paczka>` | schemat + kontrole: duplikaty id, działy, indeksy `correct`, pliki, wzory, luki, progi ocen |
+| `python3 tools/build_pack.py <folder>` | walidacja i spakowanie folderu do `.gnpack` (deterministycznie) |
+| `node tools/convert_kolos_app.mjs <app> <wyjście> --id .. --title ..` | konwersja starych aplikacji „Kolos” (OZE, UE2) do folderu paczki; wymaga `pandoc` |
+
+## 4. Tryby nauki
+
+- **Powtórki (Leitner):** 5 pudełek, interwały 1 / 2 / 4 / 8 / 16 dni. Zła odpowiedź cofa pytanie do pudełka 1. Codziennie „do powtórki: N”.
+- **Symulacja kolosa:** losowanie wg `exam` z paczki (liczba pytań, czas, opcjonalnie wagi działów), bez podpowiedzi, wynik w % i ocena w skali PWr, przegląd błędów na końcu.
+- **Czytanie notatek:** notatki działu z wzorami i obrazkami; przycisk „przećwicz ten dział”.
+
+## 5. Grywalizacja (lokalna)
+
+- XP za poprawne odpowiedzi (więcej za trudniejsze typy i za serię z rzędu), poziomy.
+- Seria dni (streak) z jednym dniem przerwy przepuszczonym w tygodniu.
+- Odznaki: „Dział opanowany” (wszystkie pytania w pudełku 5), „Kolos zdany”, „5.5 w symulacji”, „7 dni z rzędu”…
+- Pasek opanowania na każdym dziale i paczce.
+
+## 6. Edytor paczek
+
+- Formularz pytania dla każdego typu z podglądem na żywo (Markdown + KaTeX).
+- Edytor obrazkowy: rysowanie obszarów `hotspot`, rozmieszczanie luk `fill_schematic`, wskazanie poprawnego elementu.
+- Edytor notatek działu (Markdown z podglądem).
+- Walidacja przed zapisem (duplikaty ID, brakujące pliki, poprawność `correct`).
+- Eksport do `.gnpack`, podbicie wersji, opcjonalnie publikacja do katalogu (dla osób z prawem zapisu).
+
+## 7. Dystrybucja i dostęp
+
+### Dwa repozytoria
+
+| Repo | Widoczność | Zawartość |
+|---|---|---|
+| `giganauka3000` | publiczne | kod aplikacji, CI, instalatory w Releases, auto-update, paczki demo |
+| `giganauka-paczki` | **prywatne** | `index.json` (katalog) + paczki `.gnpack` z prawdziwym materiałem jako assety Releases |
+
+Paczki trzymane są jako **assety Releases**, nie jako pliki w repo. Paczki ze slajdami bywają duże: limit pliku w repo to 100 MB, a asset Release może mieć do 2 GB. Dzięki temu repo nie puchnie od historii binarek.
+
+### Dostęp znajomych do paczek
+
+- Prywatne repo w **darmowej organizacji GitHub** (np. `giganauka`), a znajomi są jej członkami z rolą **Read**. W repo na koncie prywatnym współpracownik zawsze dostaje prawo zapisu, a organizacja pozwala nadać sam odczyt.
+- W aplikacji: „Zaloguj przez GitHub”, czyli **OAuth device flow** (pokazuje kod, potwierdzasz w przeglądarce). Bez sekretu w aplikacji, token trafia do pęku kluczy systemu (Keychain / Windows Credential Manager).
+- Odebranie dostępu = usunięcie osoby z organizacji.
+- Bez logowania aplikacja działa w pełni z ręcznie importowanymi plikami `.gnpack`.
+
+### Instalatory i aktualizacje
+
+- **Buildy:** GitHub Actions → `.dmg` (macOS, universal) i `.msi`/`.exe` (Windows) w Releases publicznego repo.
+- **Bez płatnego podpisu (na start):** jednorazowe obejście ostrzeżenia (macOS: Ustawienia → Prywatność → „Otwórz mimo to”; Windows: SmartScreen → „Więcej informacji → Uruchom”). Instrukcja w README.
+- **Auto-update aplikacji:** updater Tauri z publicznych Releases (aktualizacje podpisane kluczem updatera, który jest darmowy i niezależny od Apple).
+- **Aktualizacje paczek:** aplikacja porównuje wersje z `index.json` i proponuje pobranie nowszych. Postęp zostaje, bo jest przypięty do `id` pytań.
+
+## 8. Pipeline: materiał → paczka
+
+1. Oskar wysyła materiał (opracowania, slajdy, zdjęcia, listę zagadnień, stare kolosy).
+2. Claude generuje `.gnpack` wg tej specyfikacji (pytania, notatki, wzory, obrazki/luki).
+3. Walidator (skrypt w Pythonie lub `giganauka validate`) sprawdza paczkę.
+4. Poprawki w edytorze w aplikacji → publikacja w prywatnym katalogu.
+
+Stałe reguły konwersji (styl pytań, dystraktory, poziom trudności) warto zapisać jako skill, żeby każda paczka powstawała tak samo.
+
+## 9. Plan etapów
+
+| Etap | Zakres | Efekt |
+|---|---|---|
+| **M0 Fundament** | repo, szkielet Tauri 2, CI buildy Win/Mac, schemat JSON v1 + walidator, paczka demo (publiczna) + paczka OZE (prywatna, poza tym repo) | instalator, który się uruchamia |
+| **M1 Rdzeń** | biblioteka paczek, import `.gnpack`, typy `mcq` / `flashcard` / `open` / `order`, notatki, KaTeX, obrazki | da się realnie uczyć |
+| **M2 Wzory i liczby** | `formula`, `numeric` | zadania obliczeniowe |
+| **M3 Powtórki + grywalizacja** | Leitner, XP, serie, odznaki, statystyki | codzienna nauka |
+| **M4 Symulacja kolosa** | losowanie, czas, ocena PWr, przegląd błędów | test generalny |
+| **M5 Schematy** | `hotspot`, `fill_schematic`, `sketch`, biblioteka symboli | schematy |
+| **M6 Edytor** | pełny edytor paczek, w tym edytory obrazkowe | znajomi tworzą paczki |
+| **M7 Dystrybucja** | organizacja GitHub, logowanie device flow, katalog paczek, auto-update, eksport postępu | gotowe dla roku |
+
+## 10. Otwarte kwestie
+
+- Nazwa organizacji GitHub i repozytoriów (robocze: `giganauka`, `giganauka3000`, `giganauka-paczki`).
+- Docelowo edytor schematów z klocków ze sprawdzaniem topologii (odłożony, nie w v1).

@@ -1,0 +1,333 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://giganauka3000/schema/pack.schema.json",
+  "title": "giganauka3000 – pack.json",
+  "description": "Format paczki z materiałem do nauki (giganauka/1). Teksty to Markdown z LaTeX-em ($...$, $$...$$). Współrzędne na obrazkach są znormalizowane do zakresu 0–1. Ścieżki plików są względne wobec katalogu głównego paczki.",
+  "type": "object",
+  "required": ["format", "meta", "sections", "items"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "giganauka/1" },
+    "meta": { "$ref": "#/$defs/meta" },
+    "exam": { "$ref": "#/$defs/exam" },
+    "sections": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/section" }
+    },
+    "symbols": {
+      "description": "Własne symbole elementów do pytań fill_schematic (uzupełniają wbudowaną bibliotekę aplikacji).",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/symbolId" },
+      "additionalProperties": { "$ref": "#/$defs/symbol" }
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/item" }
+    }
+  },
+
+  "$defs": {
+    "id": {
+      "description": "Stały identyfikator. Postęp nauki jest do niego przypięty, więc nie zmieniaj go między wersjami paczki.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "symbolId": {
+      "description": "Id symbolu: wbudowany (schema/symbols.json) albo zdefiniowany w polu symbols paczki.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$"
+    },
+    "text": { "type": "string", "minLength": 1 },
+    "path": {
+      "description": "Ścieżka względna wewnątrz paczki, bez '..' i bez wiodącego '/'.",
+      "type": "string",
+      "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[A-Za-z0-9._/ -]+$"
+    },
+    "imagePath": {
+      "allOf": [
+        { "$ref": "#/$defs/path" },
+        { "pattern": "\\.(png|jpe?g|svg|webp|gif)$" }
+      ]
+    },
+    "unit": { "type": "number", "minimum": 0, "maximum": 1 },
+    "point": {
+      "type": "array",
+      "prefixItems": [ { "$ref": "#/$defs/unit" }, { "$ref": "#/$defs/unit" } ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+
+    "meta": {
+      "type": "object",
+      "required": ["id", "title", "version", "language"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "$ref": "#/$defs/text" },
+        "course": { "type": "string" },
+        "author": { "type": "string" },
+        "version": {
+          "description": "Wersja semantyczna paczki (MAJOR.MINOR.PATCH).",
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$"
+        },
+        "language": { "const": "pl" },
+        "description": { "type": "string" },
+        "created": { "type": "string", "format": "date" },
+        "updated": { "type": "string", "format": "date" },
+        "cover": { "$ref": "#/$defs/imagePath" },
+        "source": { "description": "Skąd pochodzi materiał (np. opracowanie własne).", "type": "string" }
+      }
+    },
+
+    "exam": {
+      "description": "Ustawienia symulacji kolosa.",
+      "type": "object",
+      "required": ["questions", "timeMinutes", "grading"],
+      "additionalProperties": false,
+      "properties": {
+        "questions": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "timeMinutes": { "type": "integer", "minimum": 1, "maximum": 600 },
+        "types": {
+          "description": "Typy pytań, które mogą trafić do symulacji. Domyślnie wszystkie poza flashcard i sketch.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/itemType" }
+        },
+        "sectionWeights": {
+          "description": "Opcjonalne wagi działów przy losowaniu (id działu → waga).",
+          "type": "object",
+          "additionalProperties": { "type": "number", "exclusiveMinimum": 0 }
+        },
+        "grading": {
+          "description": "Progi ocen rosnąco po minPercent; pierwszy próg musi mieć minPercent = 0.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["minPercent", "grade"],
+            "additionalProperties": false,
+            "properties": {
+              "minPercent": { "type": "number", "minimum": 0, "maximum": 100 },
+              "grade": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+
+    "section": {
+      "type": "object",
+      "required": ["id", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "$ref": "#/$defs/text" },
+        "group": { "description": "Opcjonalna grupa działów, np. 'Dział 2: Fotowoltaika' (do grupowania w bibliotece).", "type": "string" },
+        "notes": { "description": "Plik Markdown z teorią działu, np. notes/pv.md.", "allOf": [ { "$ref": "#/$defs/path" }, { "pattern": "\\.md$" } ] },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+      }
+    },
+
+    "symbol": {
+      "type": "object",
+      "required": ["label", "image"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "$ref": "#/$defs/text" },
+        "image": { "$ref": "#/$defs/imagePath" }
+      }
+    },
+
+    "itemType": {
+      "enum": ["mcq", "flashcard", "open", "formula", "numeric", "order", "hotspot", "fill_schematic", "sketch"]
+    },
+
+    "common": {
+      "description": "Pola wspólne wszystkich pytań.",
+      "type": "object",
+      "required": ["id", "section", "type"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "section": { "$ref": "#/$defs/id" },
+        "type": { "$ref": "#/$defs/itemType" },
+        "q": { "$ref": "#/$defs/text" },
+        "image": { "$ref": "#/$defs/imagePath" },
+        "explain": { "type": "string" },
+        "tags": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+        "difficulty": { "enum": [1, 2, 3] },
+        "exam": { "description": "Czy pytanie może trafić do symulacji kolosa (domyślnie true).", "type": "boolean" },
+        "source": { "type": "string" }
+      }
+    },
+
+    "item": {
+      "allOf": [ { "$ref": "#/$defs/common" } ],
+      "oneOf": [
+        { "$ref": "#/$defs/mcq" },
+        { "$ref": "#/$defs/flashcard" },
+        { "$ref": "#/$defs/open" },
+        { "$ref": "#/$defs/formula" },
+        { "$ref": "#/$defs/numeric" },
+        { "$ref": "#/$defs/order" },
+        { "$ref": "#/$defs/hotspot" },
+        { "$ref": "#/$defs/fill_schematic" },
+        { "$ref": "#/$defs/sketch" }
+      ],
+      "unevaluatedProperties": false
+    },
+
+    "mcq": {
+      "description": "Test jedno- lub wielokrotnego wyboru (więcej niż jeden indeks w correct = wielokrotny).",
+      "type": "object",
+      "required": ["q", "options", "correct"],
+      "properties": {
+        "type": { "const": "mcq" },
+        "options": { "type": "array", "minItems": 2, "maxItems": 10, "items": { "$ref": "#/$defs/text" } },
+        "correct": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "integer", "minimum": 0 } },
+        "shuffle": { "type": "boolean" }
+      }
+    },
+
+    "flashcard": {
+      "description": "Fiszka z samooceną: umiem / prawie / nie umiem.",
+      "type": "object",
+      "required": ["front", "back"],
+      "properties": {
+        "type": { "const": "flashcard" },
+        "front": { "$ref": "#/$defs/text" },
+        "back": { "$ref": "#/$defs/text" }
+      }
+    },
+
+    "open": {
+      "description": "Pytanie otwarte: wzorcowa odpowiedź i punkty kluczowe do samooceny.",
+      "type": "object",
+      "required": ["q", "answer"],
+      "properties": {
+        "type": { "const": "open" },
+        "answer": { "$ref": "#/$defs/text" },
+        "keywords": { "type": "array", "items": { "$ref": "#/$defs/text" } }
+      }
+    },
+
+    "formula": {
+      "description": "Wpisz wzór. Sprawdzanie przez podstawienie losowych wartości zmiennych z podanych zakresów i porównanie z answer.",
+      "type": "object",
+      "required": ["q", "answer", "variables"],
+      "properties": {
+        "type": { "const": "formula" },
+        "answer": { "description": "Wyrażenie w składni math.js, np. sqrt(3)*U*I*cos(phi).", "$ref": "#/$defs/text" },
+        "variables": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_]*$" },
+          "additionalProperties": {
+            "type": "array",
+            "prefixItems": [ { "type": "number" }, { "type": "number" } ],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "display": { "description": "Poprawny wzór w LaTeX-u do pokazania po odpowiedzi.", "type": "string" },
+        "lhs": { "description": "Lewa strona pokazywana przed polem, np. 'P ='.", "type": "string" },
+        "tolerance": { "description": "Tolerancja względna porównania (domyślnie 1e-6).", "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+
+    "numeric": {
+      "description": "Zadanie obliczeniowe z wynikiem liczbowym.",
+      "type": "object",
+      "required": ["q", "answer"],
+      "properties": {
+        "type": { "const": "numeric" },
+        "answer": { "type": "number" },
+        "unit": { "type": "string" },
+        "tolerance": { "description": "Tolerancja względna (domyślnie 0.01).", "type": "number", "exclusiveMinimum": 0 },
+        "absTolerance": { "description": "Tolerancja bezwzględna, gdy wynik może być bliski zera.", "type": "number", "exclusiveMinimum": 0 },
+        "solution": { "description": "Rozwiązanie krok po kroku (Markdown).", "type": "string" }
+      }
+    },
+
+    "order": {
+      "description": "Ułóż kroki w kolejności. steps podaje się w kolejności poprawnej; aplikacja je miesza.",
+      "type": "object",
+      "required": ["q", "steps"],
+      "properties": {
+        "type": { "const": "order" },
+        "steps": { "type": "array", "minItems": 2, "maxItems": 15, "items": { "$ref": "#/$defs/text" } }
+      }
+    },
+
+    "region": {
+      "type": "object",
+      "required": ["shape", "correct"],
+      "properties": {
+        "shape": { "enum": ["rect", "circle", "polygon"] },
+        "correct": { "type": "boolean" },
+        "label": { "type": "string" },
+        "x": { "$ref": "#/$defs/unit" }, "y": { "$ref": "#/$defs/unit" },
+        "w": { "$ref": "#/$defs/unit" }, "h": { "$ref": "#/$defs/unit" },
+        "cx": { "$ref": "#/$defs/unit" }, "cy": { "$ref": "#/$defs/unit" },
+        "r": { "description": "Promień jako ułamek szerokości obrazka.", "$ref": "#/$defs/unit" },
+        "points": { "type": "array", "minItems": 3, "items": { "$ref": "#/$defs/point" } }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        { "properties": { "shape": { "const": "rect" } }, "required": ["x", "y", "w", "h"] },
+        { "properties": { "shape": { "const": "circle" } }, "required": ["cx", "cy", "r"] },
+        { "properties": { "shape": { "const": "polygon" } }, "required": ["points"] }
+      ]
+    },
+
+    "hotspot": {
+      "description": "Wskaż miejsce na obrazku.",
+      "type": "object",
+      "required": ["q", "image", "regions"],
+      "properties": {
+        "type": { "const": "hotspot" },
+        "regions": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/region" } }
+      }
+    },
+
+    "fill_schematic": {
+      "description": "Uzupełnij schemat: przeciągnij elementy z palety do luk.",
+      "type": "object",
+      "required": ["q", "image", "palette", "slots"],
+      "properties": {
+        "type": { "const": "fill_schematic" },
+        "palette": { "type": "array", "minItems": 2, "uniqueItems": true, "items": { "$ref": "#/$defs/symbolId" } },
+        "slots": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["id", "x", "y", "w", "h", "answer"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "x": { "$ref": "#/$defs/unit" }, "y": { "$ref": "#/$defs/unit" },
+              "w": { "$ref": "#/$defs/unit" }, "h": { "$ref": "#/$defs/unit" },
+              "answer": { "$ref": "#/$defs/symbolId" }
+            }
+          }
+        }
+      }
+    },
+
+    "sketch": {
+      "description": "Narysuj z pamięci, potem nałóż wzorzec i oceń się sam.",
+      "type": "object",
+      "required": ["q", "reference"],
+      "properties": {
+        "type": { "const": "sketch" },
+        "reference": { "$ref": "#/$defs/imagePath" },
+        "background": { "$ref": "#/$defs/imagePath" },
+        "checklist": { "description": "Na co zwrócić uwagę przy samoocenie.", "type": "array", "items": { "$ref": "#/$defs/text" } }
+      }
+    }
+  }
+}

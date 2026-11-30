@@ -1,0 +1,149 @@
+{
+  "format": "giganauka/1",
+  "meta": {
+    "id": "demo-elektrotechnika",
+    "title": "Demo: podstawy elektrotechniki",
+    "course": "Paczka przykładowa",
+    "author": "giganauka3000",
+    "version": "1.0.0",
+    "language": "pl",
+    "description": "Krótka paczka pokazująca wszystkie typy pytań. Treść napisana dla projektu, bez materiałów z zajęć.",
+    "created": "2026-11-30",
+    "updated": "2026-11-30",
+    "source": "Opracowanie własne"
+  },
+  "exam": {
+    "questions": 8,
+    "timeMinutes": 15,
+    "grading": [
+      { "minPercent": 0, "grade": "2.0" },
+      { "minPercent": 50, "grade": "3.0" },
+      { "minPercent": 60, "grade": "3.5" },
+      { "minPercent": 70, "grade": "4.0" },
+      { "minPercent": 80, "grade": "4.5" },
+      { "minPercent": 90, "grade": "5.0" },
+      { "minPercent": 97, "grade": "5.5" }
+    ]
+  },
+  "sections": [
+    { "id": "obwody", "title": "Obwody prądu stałego", "notes": "notes/obwody.md", "color": "#2463b0" },
+    { "id": "moc", "title": "Moc i układy trójfazowe", "notes": "notes/moc.md", "color": "#c06a1b" }
+  ],
+  "items": [
+    {
+      "id": "obw-mcq-01", "section": "obwody", "type": "mcq", "difficulty": 1,
+      "q": "Dwa rezystory po $10\\,\\Omega$ połączono równolegle. Rezystancja zastępcza wynosi:",
+      "options": ["$20\\,\\Omega$", "$10\\,\\Omega$", "$5\\,\\Omega$", "$2{,}5\\,\\Omega$"],
+      "correct": [2],
+      "explain": "$R_z = \\frac{R_1 R_2}{R_1 + R_2} = \\frac{100}{20} = 5\\,\\Omega$. Równoległe połączenie zawsze daje mniej niż najmniejszy rezystor."
+    },
+    {
+      "id": "obw-mcq-02", "section": "obwody", "type": "mcq", "difficulty": 1,
+      "q": "Zaznacz **wszystkie** elementy pasywne:",
+      "options": ["rezystor", "kondensator", "źródło napięcia", "cewka"],
+      "correct": [0, 1, 3],
+      "explain": "Elementy pasywne nie dostarczają energii do obwodu. Źródło napięcia jest elementem aktywnym."
+    },
+    {
+      "id": "obw-fc-01", "section": "obwody", "type": "flashcard",
+      "front": "Prawo Ohma",
+      "back": "$U = R \\cdot I$: napięcie na rezystorze jest proporcjonalne do płynącego prądu."
+    },
+    {
+      "id": "obw-fc-02", "section": "obwody", "type": "flashcard",
+      "front": "I prawo Kirchhoffa",
+      "back": "Suma prądów w węźle jest równa zeru: $\\sum_k I_k = 0$ (zasada zachowania ładunku)."
+    },
+    {
+      "id": "obw-open-01", "section": "obwody", "type": "open", "difficulty": 2,
+      "q": "Porównaj połączenie szeregowe i równoległe rezystorów.",
+      "answer": "W połączeniu szeregowym przez wszystkie rezystory płynie ten sam prąd, napięcia się sumują, a rezystancja zastępcza jest sumą rezystancji.\n\nW połączeniu równoległym na wszystkich rezystorach jest to samo napięcie, prądy się sumują, a odwrotność rezystancji zastępczej jest sumą odwrotności. Rezystancja zastępcza jest wtedy mniejsza od najmniejszej z rezystancji.",
+      "keywords": ["szeregowo: wspólny prąd", "szeregowo: R_z = R1 + R2", "równolegle: wspólne napięcie", "równolegle: 1/R_z = 1/R1 + 1/R2", "równolegle: R_z mniejsza od najmniejszej"]
+    },
+    {
+      "id": "obw-formula-01", "section": "obwody", "type": "formula", "difficulty": 1,
+      "q": "Podaj wzór na rezystancję zastępczą dwóch rezystorów $R_1$ i $R_2$ połączonych równolegle.",
+      "lhs": "R_z =",
+      "answer": "R1*R2/(R1+R2)",
+      "variables": { "R1": [1, 1000], "R2": [1, 1000] },
+      "display": "R_z = \\frac{R_1 R_2}{R_1 + R_2}"
+    },
+    {
+      "id": "obw-num-01", "section": "obwody", "type": "numeric", "difficulty": 2,
+      "q": "Nieobciążony dzielnik napięcia: $U = 12\\,\\text{V}$, $R_1 = 2\\,\\text{k}\\Omega$, $R_2 = 1\\,\\text{k}\\Omega$. Ile wynosi napięcie na $R_2$?",
+      "answer": 4, "unit": "V", "tolerance": 0.01,
+      "solution": "$U_2 = U \\cdot \\frac{R_2}{R_1 + R_2} = 12 \\cdot \\frac{1}{3} = 4\\,\\text{V}$"
+    },
+    {
+      "id": "obw-order-01", "section": "obwody", "type": "order", "difficulty": 2,
+      "q": "Ułóż w kolejności kroki metody prądów oczkowych.",
+      "steps": [
+        "Wybierz niezależne oczka i oznacz prądy oczkowe",
+        "Zapisz II prawo Kirchhoffa dla każdego oczka",
+        "Uporządkuj równania do postaci macierzowej $\\mathbf{R}\\,\\mathbf{I} = \\mathbf{E}$",
+        "Rozwiąż układ równań",
+        "Wyznacz prądy gałęzi z prądów oczkowych"
+      ]
+    },
+    {
+      "id": "obw-hot-01", "section": "obwody", "type": "hotspot", "difficulty": 1,
+      "q": "Wskaż na schemacie **kondensator**.",
+      "image": "assets/obwod-rlc.svg",
+      "regions": [
+        { "shape": "rect", "x": 0.075, "y": 0.375, "w": 0.15, "h": 0.25, "correct": false, "label": "źródło E" },
+        { "shape": "rect", "x": 0.325, "y": 0.0833, "w": 0.2, "h": 0.1667, "correct": false, "label": "rezystor R" },
+        { "shape": "rect", "x": 0.575, "y": 0.0833, "w": 0.2, "h": 0.1667, "correct": false, "label": "cewka L" },
+        { "shape": "rect", "x": 0.775, "y": 0.3958, "w": 0.1625, "h": 0.2083, "correct": true, "label": "kondensator C" }
+      ],
+      "explain": "Kondensator to dwie równoległe okładki: prawa strona obwodu."
+    },
+    {
+      "id": "obw-fill-01", "section": "obwody", "type": "fill_schematic", "difficulty": 2,
+      "q": "Uzupełnij szeregowy obwód RLC zasilany ze źródła napięcia stałego.",
+      "image": "assets/obwod-luki.svg",
+      "palette": ["zrodlo_dc", "kondensator", "rezystor", "cewka", "dioda"],
+      "slots": [
+        { "id": "s1", "x": 0.075, "y": 0.375, "w": 0.15, "h": 0.25, "answer": "zrodlo_dc" },
+        { "id": "s2", "x": 0.775, "y": 0.3958, "w": 0.15, "h": 0.2083, "answer": "kondensator" }
+      ]
+    },
+    {
+      "id": "obw-sketch-01", "section": "obwody", "type": "sketch", "difficulty": 1,
+      "q": "Narysuj z pamięci schemat dzielnika napięcia i zaznacz napięcie wyjściowe.",
+      "reference": "assets/dzielnik-wzorzec.svg",
+      "checklist": ["źródło napięcia U", "dwa rezystory połączone szeregowo", "napięcie wyjściowe U₂ zdejmowane z R₂", "wzór U₂ = U·R₂/(R₁ + R₂)"]
+    },
+    {
+      "id": "moc-formula-01", "section": "moc", "type": "formula", "difficulty": 2,
+      "q": "Podaj wzór na moc czynną odbiornika trójfazowego symetrycznego (napięcie i prąd przewodowe, kąt $\\varphi$ jako `phi`).",
+      "lhs": "P =",
+      "answer": "sqrt(3)*U*I*cos(phi)",
+      "variables": { "U": [100, 1000], "I": [1, 100], "phi": [0, 1.5] },
+      "display": "P = \\sqrt{3}\\,U I \\cos\\varphi"
+    },
+    {
+      "id": "moc-num-01", "section": "moc", "type": "numeric", "difficulty": 2,
+      "q": "Silnik trójfazowy: $U = 400\\,\\text{V}$, $I = 10\\,\\text{A}$, $\\cos\\varphi = 0{,}8$. Oblicz moc czynną.",
+      "answer": 5.543, "unit": "kW", "tolerance": 0.01,
+      "solution": "$P = \\sqrt{3} \\cdot 400 \\cdot 10 \\cdot 0{,}8 \\approx 5543\\,\\text{W} \\approx 5{,}54\\,\\text{kW}$"
+    },
+    {
+      "id": "moc-mcq-01", "section": "moc", "type": "mcq", "difficulty": 1,
+      "q": "W symetrycznym układzie połączonym w gwiazdę napięcie przewodowe w porównaniu z fazowym jest:",
+      "options": ["równe", "$\\sqrt{3}$ razy większe", "$\\sqrt{3}$ razy mniejsze", "3 razy większe"],
+      "correct": [1],
+      "explain": "Np. 400 V przewodowe i 230 V fazowe: $400/230 \\approx \\sqrt{3}$."
+    },
+    {
+      "id": "moc-fc-01", "section": "moc", "type": "flashcard",
+      "front": "Związek mocy pozornej, czynnej i biernej",
+      "back": "$S^2 = P^2 + Q^2$, gdzie $P = S\\cos\\varphi$ i $Q = S\\sin\\varphi$."
+    },
+    {
+      "id": "moc-open-01", "section": "moc", "type": "open", "difficulty": 2,
+      "q": "Po co poprawia się współczynnik mocy i jak się to robi?",
+      "answer": "Odbiorniki indukcyjne (silniki, transformatory) pobierają moc bierną, przez co przy tej samej mocy czynnej z sieci płynie większy prąd. Rosną straty w przewodach i transformatorach, a dostawca nalicza opłaty za energię bierną.\n\nWspółczynnik mocy poprawia się baterią kondensatorów podłączoną równolegle do odbiorników: kondensatory dostarczają mocy biernej na miejscu, więc prąd z sieci maleje.",
+      "keywords": ["moc bierna odbiorników indukcyjnych", "większy prąd przy tej samej mocy czynnej", "straty w przewodach i transformatorach", "opłaty za energię bierną", "kondensatory równolegle do odbiornika"]
+    }
+  ]
+}

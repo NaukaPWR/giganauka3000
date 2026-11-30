@@ -1,0 +1,52 @@
+# giganauka3000
+
+Desktopowa aplikacja do nauki na kolokwia i egzaminy (macOS + Windows).
+Aplikacja to „powłoka”, a materiał wgrywa się jako paczki `.gnpack` (ZIP z `pack.json`, `notes/`, `assets/`).
+Pełna specyfikacja: **`docs/SPEC.md`**. Czytaj ją przed każdym nowym etapem.
+
+## Stack
+
+- Tauri 2 (Rust) w `src-tauri/`
+- React + TypeScript + Vite w `src/`
+- KaTeX, markdown-it, math.js, Konva (kolejne etapy, nie instaluj na zapas)
+- SQLite przez `tauri-plugin-sql` (od etapu M1/M3)
+
+## Komendy
+
+- `npm install`: zależności
+- `npm run tauri dev`: uruchomienie w trybie deweloperskim
+- `npm run tauri build`: lokalny build (macOS)
+- Buildy Windows robi wyłącznie GitHub Actions, lokalnie budujemy tylko na Macu.
+- `python3 tools/validate_pack.py examples/demo`: walidacja paczki (wymaga `pip install -r tools/requirements.txt`)
+- `python3 tools/build_pack.py examples/demo`: folder → `dist/<id>-<wersja>.gnpack`
+
+## Zasady
+
+- **Interfejs wyłącznie po polsku.** Wszystkie teksty UI trzymaj w jednym miejscu (`src/i18n/pl.ts`), nigdy nie wpisuj ich na sztywno w komponentach.
+- Kod, nazwy zmiennych i komentarze po angielsku. Commity po angielsku, krótko, w trybie rozkazującym.
+- **To repo jest publiczne.** Nie commituj żadnych materiałów z zajęć (slajdy, opracowania, paczki z prawdziwym materiałem). `*.gnpack` jest w `.gitignore`. Wyjątek: `examples/`, gdzie leżą tylko paczki demo z własnoręcznie napisaną treścią.
+- Format paczki jest kontraktem. Zmiany w `pack.json` tylko razem z aktualizacją `docs/SPEC.md`, `schema/pack.schema.json` i walidatora.
+- Do testów importu używaj `examples/demo-elektrotechnika.gnpack`: ma po jednym pytaniu każdego typu (mcq jedno- i wielokrotny, flashcard, open, formula, numeric, order, hotspot, fill_schematic, sketch) i notatki z LaTeX-em, tabelami i obrazkiem SVG.
+- Notatki to GitHub-flavored Markdown z LaTeX-em; mogą zawierać proste znaczniki HTML (`<sub>`, `<sup>`), więc renderer markdown-it musi mieć włączone `html: true` z sanityzacją.
+- Typ `order`: kroki w pack.json są w poprawnej kolejności; sprawdzaj po treści, bo identyczne kroki są wymienne.
+- `id` pytań są stałe, bo postęp nauki jest do nich przypięty. Nigdy nie generuj ich losowo przy imporcie.
+- Pracujemy etapami M0–M7 (sekcja 9 w SPEC). Nie implementuj funkcji z późniejszych etapów bez prośby.
+- Przed większą zmianą przedstaw plan. Po każdym kroku sprawdź, czy `npm run tauri dev` startuje bez błędów.
+
+## Struktura (docelowa)
+
+```
+src/              UI (React)
+src/i18n/pl.ts    teksty interfejsu
+src-tauri/        rdzeń Rust, konfiguracja Tauri
+schema/           pack.schema.json
+tools/            validate_pack.py i inne skrypty
+examples/         paczki demo (bez materiałów z zajęć)
+docs/SPEC.md      specyfikacja
+.github/workflows/ CI: buildy macOS (universal) + Windows
+```
+
+## Stan prac
+
+- [ ] M0 Fundament: szkielet Tauri, CI
+- [x] M0 Fundament: schemat `schema/pack.schema.json` + `schema/symbols.json`, walidator, build_pack, paczka demo, konwerter aplikacji Kolos
