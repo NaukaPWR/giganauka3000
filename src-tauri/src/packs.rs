@@ -55,6 +55,10 @@ pub struct PackSummary {
 }
 
 impl PackSummary {
+    pub fn from_value(pack: &Value) -> Self {
+        Self::from_pack(pack)
+    }
+
     fn from_pack(pack: &Value) -> Self {
         let s = |v: &Value| v.as_str().map(str::to_string);
         let items = pack["items"]
@@ -88,19 +92,19 @@ pub struct LoadedPack {
 }
 
 /// Junk that archivers add; never extracted and not treated as pack content.
-fn is_junk(name: &str) -> bool {
+pub fn is_junk(name: &str) -> bool {
     name.starts_with("__MACOSX/") || name.rsplit('/').next().is_some_and(|f| f == ".DS_Store" || f == "Thumbs.db")
 }
 
 /// Pack ids follow the schema pattern `^[a-z0-9][a-z0-9._-]{0,63}$`, which is also safe as a directory name.
-fn is_valid_id(id: &str) -> bool {
+pub fn is_valid_id(id: &str) -> bool {
     let mut chars = id.chars();
     matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c.is_ascii_digit())
         && id.len() <= 64
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
 }
 
-fn unique_suffix() -> String {
+pub fn unique_suffix() -> String {
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     format!("{}-{nanos}", std::process::id())
 }
@@ -117,41 +121,7 @@ impl PackStore {
 
     /// Validates a `.gnpack` and installs it as `<root>/<meta.id>/`, replacing an older copy.
     pub fn import(&self, src: &Path) -> Result<PackSummary, PackError> {
-        let file = File::open(src).map_err(|e| PackError::CannotRead { detail: e.to_string() })?;
-        let mut zip = ZipArchive::new(BufReader::new(file)).map_err(|_| PackError::NotZip)?;
-
-        let mut files: HashSet<String> = HashSet::new();
-        let mut unsafe_paths = Vec::new();
-        let mut total = 0u64;
-        for i in 0..zip.len() {
-            let f = zip.by_index(i).map_err(|_| PackError::NotZip)?;
-            let Ok(name) = f.name().map(|n| n.to_string()) else {
-                unsafe_paths.push(Issue::new(IssueKind::UnsafePath, format!("#{i}"), None));
-                continue;
-            };
-            if f.is_dir() || is_junk(&name) {
-                continue;
-            }
-            total = total.saturating_add(f.size());
-            if f.enclosed_name().is_none() || name.contains('\\') || name.starts_with('/') {
-                unsafe_paths.push(Issue::new(IssueKind::UnsafePath, name, None));
-            } else {
-                files.insert(name);
-            }
-        }
-        if total > MAX_UNPACKED_BYTES {
-            return Err(PackError::TooLarge);
-        }
-        if !unsafe_paths.is_empty() {
-            return Err(PackError::Invalid { issues: unsafe_paths });
-        }
-
-        let pack: Value = {
-            let mut entry = zip.by_name("pack.json").map_err(|_| PackError::NoPackJson)?;
-            let mut buf = Vec::new();
-            entry.read_to_end(&mut buf)?;
-            serde_json::from_slice(&buf).map_err(|e| PackError::InvalidJson { detail: e.to_string() })?
-        };
+        let (mut zip, files, pack) = open_archive(src)?;
         let issues = validate_pack(&pack, &files);
         if !issues.is_empty() {
             return Err(PackError::Invalid { issues });
@@ -220,12 +190,54 @@ impl PackStore {
     }
 }
 
-fn read_pack_json(dir: &Path) -> Result<Value, PackError> {
+/// An opened `.gnpack`: archive, its file names (checked for unsafe paths and size) and `pack.json`.
+/// Not validated against the schema; callers decide.
+pub type OpenedArchive = (ZipArchive<BufReader<File>>, HashSet<String>, Value);
+
+pub fn open_archive(src: &Path) -> Result<OpenedArchive, PackError> {
+    let file = File::open(src).map_err(|e| PackError::CannotRead { detail: e.to_string() })?;
+    let mut zip = ZipArchive::new(BufReader::new(file)).map_err(|_| PackError::NotZip)?;
+
+    let mut files: HashSet<String> = HashSet::new();
+    let mut unsafe_paths = Vec::new();
+    let mut total = 0u64;
+    for i in 0..zip.len() {
+        let f = zip.by_index(i).map_err(|_| PackError::NotZip)?;
+        let Ok(name) = f.name().map(|n| n.to_string()) else {
+            unsafe_paths.push(Issue::new(IssueKind::UnsafePath, format!("#{i}"), None));
+            continue;
+        };
+        if f.is_dir() || is_junk(&name) {
+            continue;
+        }
+        total = total.saturating_add(f.size());
+        if f.enclosed_name().is_none() || name.contains('\\') || name.starts_with('/') {
+            unsafe_paths.push(Issue::new(IssueKind::UnsafePath, name, None));
+        } else {
+            files.insert(name);
+        }
+    }
+    if total > MAX_UNPACKED_BYTES {
+        return Err(PackError::TooLarge);
+    }
+    if !unsafe_paths.is_empty() {
+        return Err(PackError::Invalid { issues: unsafe_paths });
+    }
+    let pack: Value = {
+        let mut entry = zip.by_name("pack.json").map_err(|_| PackError::NoPackJson)?;
+        let mut buf = Vec::new();
+        entry.read_to_end(&mut buf)?;
+        serde_json::from_slice(&buf).map_err(|e| PackError::InvalidJson { detail: e.to_string() })?
+    };
+    Ok((zip, files, pack))
+}
+
+pub fn read_pack_json(dir: &Path) -> Result<Value, PackError> {
     let bytes = fs::read(dir.join("pack.json"))?;
     serde_json::from_slice(&bytes).map_err(|e| PackError::InvalidJson { detail: e.to_string() })
 }
 
-fn extract<R: io::Read + io::Seek>(zip: &mut ZipArchive<R>, files: &HashSet<String>, dest: &Path) -> Result<(), PackError> {
+pub fn extract<R: io::Read + io::Seek>(zip: &mut ZipArchive<R>, files: &HashSet<String>, dest: &Path) -> Result<(), PackError> {
     fs::create_dir_all(dest)?;
     for name in files {
         let mut entry = zip.by_name(name).map_err(|_| PackError::NotZip)?;

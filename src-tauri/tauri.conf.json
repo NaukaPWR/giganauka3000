@@ -24,7 +24,8 @@
       "assetProtocol": {
         "enable": true,
         "scope": [
-          "$APPDATA/packs/**"
+          "$APPDATA/packs/**",
+          "$APPDATA/drafts/**"
         ]
       }
     }

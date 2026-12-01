@@ -186,6 +186,14 @@ Pełny, wiążący opis formatu: `schema/pack.schema.json`.
 - Walidacja przed zapisem (duplikaty ID, brakujące pliki, poprawność `correct`).
 - Eksport do `.gnpack`, podbicie wersji, opcjonalnie publikacja do katalogu (dla osób z prawem zapisu).
 
+Jak to działa (M6): edytor pracuje na **szkicach** w `<dane aplikacji>/drafts/<klucz>/` (rozpakowany folder paczki),
+nie na zainstalowanych paczkach. Szkic zaczyna się od nowej paczki, kopii paczki z biblioteki albo pliku `.gnpack`,
+zapisuje się sam po każdej zmianie (także niekompletny) i po każdym zapisie przechodzi przez ten sam walidator co import.
+Eksport odmawia przy błędach, podbija wersję (poprawka / minor / major), ustawia `meta.updated` i pakuje deterministycznie,
+jak `tools/build_pack.py`; opcjonalnie od razu instaluje paczkę w bibliotece (postęp zostaje, bo jest przypięty do `id`).
+Nowe pytania dostają czytelne id `<dział>-<typ>-NN`; zmiana id pytania, które istniało przy otwarciu szkicu, pokazuje ostrzeżenie o utracie postępu.
+Publikacja do katalogu wymaga logowania i katalogu z M7.
+
 ## 7. Dystrybucja i dostęp
 
 ### Dwa repozytoria

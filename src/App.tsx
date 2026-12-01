@@ -14,12 +14,16 @@ import { Library, type ImportState } from "./screens/Library";
 import { Notes } from "./screens/Notes";
 import { PackView, type StudyMode } from "./screens/PackView";
 import { StatsScreen } from "./screens/StatsScreen";
+import { DraftEditor } from "./editor/DraftEditor";
+import { EditorHome } from "./editor/EditorHome";
 import { Study } from "./screens/Study";
 import "./App.css";
 
 export type Route =
   | { name: "library" }
   | { name: "stats" }
+  | { name: "editor" }
+  | { name: "draft"; key: string }
   | { name: "pack"; packId: string }
   | { name: "notes"; packId: string; sectionId: string }
   | { name: "exam"; packId: string; session: number }
@@ -38,7 +42,7 @@ function App() {
   const [loaded, setLoaded] = useState<LoadedPack | null>(null);
   const [packError, setPackError] = useState<ErrorView | null>(null);
 
-  const packId = route.name === "library" || route.name === "stats" ? null : route.packId;
+  const packId = "packId" in route ? route.packId : null;
 
   // Load the pack whenever a screen needs one; re-read after an import replaced it.
   useEffect(() => {
@@ -191,6 +195,12 @@ function App() {
     case "stats":
       screen = <StatsScreen packs={packs ?? []} study={study} />;
       break;
+    case "editor":
+      screen = <EditorHome packs={packs ?? []} onOpen={(key) => setRoute({ name: "draft", key })} />;
+      break;
+    case "draft":
+      screen = <DraftEditor key={route.key} draftKey={route.key} onLibraryChanged={() => void refreshPacks()} />;
+      break;
     default: {
       const current = loaded && loaded.pack.meta.id === route.packId ? loaded : null;
       if (packError) {
@@ -253,11 +263,13 @@ function App() {
   }
 
   const backTarget: Route | null =
-    route.name === "library" || route.name === "stats"
+    route.name === "library" || route.name === "stats" || route.name === "editor"
       ? null
-      : route.name === "pack"
-        ? { name: "library" }
-        : { name: "pack", packId: route.packId };
+      : route.name === "draft"
+        ? { name: "editor" }
+        : route.name === "pack"
+          ? { name: "library" }
+          : { name: "pack", packId: route.packId };
 
   return (
     <div className="app">
@@ -265,10 +277,12 @@ function App() {
       {route.name !== "study" && route.name !== "exam" && (
         <TopBar
           stats={study?.stats ?? null}
-          nav={backTarget ? undefined : route.name === "stats" ? "stats" : "library"}
-          onNavigate={(to) => setRoute(to === "stats" ? { name: "stats" } : { name: "library" })}
+          nav={backTarget ? undefined : route.name === "stats" ? "stats" : route.name === "editor" ? "editor" : "library"}
+          onNavigate={(to) => setRoute({ name: to } as Route)}
           onBack={backTarget ? () => setRoute(backTarget) : undefined}
-          backLabel={backTarget?.name === "library" ? pl.topBar.backToLibrary : loaded?.pack.meta.title}
+          backLabel={
+            backTarget?.name === "library" ? pl.topBar.backToLibrary : backTarget?.name === "editor" ? pl.editor.backToDrafts : loaded?.pack.meta.title
+          }
         />
       )}
       {screen}

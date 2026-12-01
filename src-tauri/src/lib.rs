@@ -1,9 +1,12 @@
+mod drafts;
 mod packs;
 mod study;
 mod validate;
 
 use chrono::Local;
+use drafts::{Bump, DraftStore, DraftSummary, LoadedDraft};
 use packs::{LoadedPack, PackError, PackStore, PackSummary};
+use validate::Issue;
 use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -15,6 +18,92 @@ use tauri::{Manager, State};
 struct AppState {
     packs: PackStore,
     study: StudyStore,
+    drafts: DraftStore,
+}
+
+fn today() -> String {
+    Local::now().date_naive().format("%Y-%m-%d").to_string()
+}
+
+// ------------------------------------------------------------------ pack editor (drafts)
+
+#[tauri::command]
+async fn list_drafts(state: State<'_, AppState>) -> Result<Vec<DraftSummary>, PackError> {
+    state.drafts.list()
+}
+
+#[tauri::command]
+async fn create_draft(state: State<'_, AppState>, id: String, title: String) -> Result<String, PackError> {
+    state.drafts.create(&id, &title, &today())
+}
+
+/// Editable copy of an installed pack.
+#[tauri::command]
+async fn draft_from_pack(state: State<'_, AppState>, pack_id: String) -> Result<String, PackError> {
+    let loaded = state.packs.load(&pack_id)?;
+    state.drafts.copy_from_dir(&PathBuf::from(loaded.dir))
+}
+
+#[tauri::command]
+async fn draft_from_file(state: State<'_, AppState>, path: String) -> Result<String, PackError> {
+    state.drafts.open_file(&PathBuf::from(path))
+}
+
+#[tauri::command]
+async fn get_draft(state: State<'_, AppState>, key: String) -> Result<LoadedDraft, PackError> {
+    state.drafts.load(&key)
+}
+
+/// Saves the draft as it is (even if incomplete) and returns its validation issues.
+#[tauri::command]
+async fn save_draft(state: State<'_, AppState>, key: String, pack: Value) -> Result<Vec<Issue>, PackError> {
+    state.drafts.save(&key, &pack)
+}
+
+#[tauri::command]
+async fn delete_draft(state: State<'_, AppState>, key: String) -> Result<(), PackError> {
+    state.drafts.delete(&key)
+}
+
+/// Copies a picked file into the draft's assets; returns its path in the pack.
+#[tauri::command]
+async fn draft_add_asset(state: State<'_, AppState>, key: String, path: String) -> Result<String, PackError> {
+    state.drafts.add_asset(&key, &PathBuf::from(path))
+}
+
+#[tauri::command]
+async fn draft_read_note(state: State<'_, AppState>, key: String, rel: String) -> Result<String, PackError> {
+    state.drafts.read_note(&key, &rel)
+}
+
+#[tauri::command]
+async fn draft_write_note(state: State<'_, AppState>, key: String, rel: String, text: String) -> Result<(), PackError> {
+    state.drafts.write_note(&key, &rel, &text)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportResult {
+    pack: PackSummary,
+    /// Set when the exported file was also installed in the library.
+    installed: bool,
+}
+
+/// Writes a `.gnpack` (refused when the draft has errors); optionally installs it in the library.
+#[tauri::command]
+async fn export_draft(
+    state: State<'_, AppState>,
+    key: String,
+    dest: String,
+    bump: Bump,
+    install: bool,
+) -> Result<ExportResult, PackError> {
+    let dest = PathBuf::from(dest);
+    let pack = state.drafts.export(&key, &dest, bump, &today())?;
+    if install {
+        state.packs.import(&dest)?;
+    }
+    Ok(ExportResult { pack, installed: install })
 }
 
 #[tauri::command]
@@ -168,9 +257,10 @@ pub fn run() {
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             let packs = PackStore::new(data.join("packs"))?;
+            let drafts = DraftStore::new(data.join("drafts"))?;
             let study = StudyStore::open(&data.join("study.db"), Some(&data.join("progress.json")))
                 .map_err(|e| format!("cannot open study database: {e:?}"))?;
-            app.manage(AppState { packs, study });
+            app.manage(AppState { packs, study, drafts });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -182,7 +272,18 @@ pub fn run() {
             get_activity,
             start_exam,
             finish_exam,
-            list_exams
+            list_exams,
+            list_drafts,
+            create_draft,
+            draft_from_pack,
+            draft_from_file,
+            get_draft,
+            save_draft,
+            delete_draft,
+            draft_add_asset,
+            draft_read_note,
+            draft_write_note,
+            export_draft
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

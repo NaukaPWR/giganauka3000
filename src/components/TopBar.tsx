@@ -2,7 +2,7 @@ import { pl } from "../i18n/pl";
 import type { Stats } from "../lib/types";
 import { ChevronLeftIcon, FlameIcon, LogoMark } from "./Icons";
 
-type NavTarget = "library" | "stats";
+export type NavTarget = "library" | "stats" | "editor";
 
 interface Props {
   stats: Stats | null;
@@ -34,7 +34,7 @@ export function TopBar({ stats, nav, onNavigate, onBack, backLabel }: Props) {
           </span>
           {nav && (
             <nav className="main-nav" aria-label={pl.topBar.navLabel}>
-              {(["library", "stats"] as const).map((to) => (
+              {(["library", "stats", "editor"] as const).map((to) => (
                 <button
                   key={to}
                   type="button"

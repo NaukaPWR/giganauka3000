@@ -151,7 +151,12 @@ export interface PackMeta {
   course?: string;
   author?: string;
   version: string;
+  language?: "pl";
   description?: string;
+  created?: string;
+  updated?: string;
+  cover?: string;
+  source?: string;
 }
 
 export interface PackSymbol {
@@ -160,9 +165,18 @@ export interface PackSymbol {
   image: string;
 }
 
+export interface ExamSettings {
+  questions: number;
+  timeMinutes: number;
+  types?: ItemType[];
+  sectionWeights?: Record<string, number>;
+  grading: Threshold[];
+}
+
 export interface Pack {
   format: "giganauka/1";
   meta: PackMeta;
+  exam?: ExamSettings;
   sections: Section[];
   items: Item[];
   /** Pack's own schematic symbols (id → label + image); added to the built-in library. */
@@ -294,6 +308,23 @@ export type ExamResponse =
   | { type: "hotspot"; x: number; y: number }
   | { type: "fill"; placed: Record<string, string | null> }
   | { type: "sketch"; drawing: string; checked: boolean[] };
+
+export interface DraftSummary {
+  key: string;
+  id: string;
+  title: string;
+  version: string;
+  items: number;
+  sections: number;
+  updatedAt: number;
+}
+
+export interface LoadedDraft {
+  key: string;
+  dir: string;
+  pack: Pack;
+  issues: Issue[];
+}
 
 export interface DayActivity {
   day: string;

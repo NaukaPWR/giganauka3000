@@ -2,6 +2,10 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type {
   DayActivity,
+  DraftSummary,
+  Issue,
+  LoadedDraft,
+  Pack,
   ExamPlan,
   ExamRecord,
   ExamResult,
@@ -26,6 +30,21 @@ export const startExam = (packId: string) => invoke<ExamPlan>("start_exam", { pa
 export const finishExam = (packId: string, answers: { itemId: string; outcome: Outcome | null }[], durationSecs: number) =>
   invoke<ExamResult>("finish_exam", { packId, answers, durationSecs });
 export const listExams = (packId: string | null, limit: number) => invoke<ExamRecord[]>("list_exams", { packId, limit });
+
+// Pack editor (drafts)
+export const listDrafts = () => invoke<DraftSummary[]>("list_drafts");
+export const createDraft = (id: string, title: string) => invoke<string>("create_draft", { id, title });
+export const draftFromPack = (packId: string) => invoke<string>("draft_from_pack", { packId });
+export const draftFromFile = (path: string) => invoke<string>("draft_from_file", { path });
+export const getDraft = (key: string) => invoke<LoadedDraft>("get_draft", { key });
+export const saveDraft = (key: string, pack: Pack) => invoke<Issue[]>("save_draft", { key, pack });
+export const deleteDraft = (key: string) => invoke<void>("delete_draft", { key });
+export const draftAddAsset = (key: string, path: string) => invoke<string>("draft_add_asset", { key, path });
+export const draftReadNote = (key: string, rel: string) => invoke<string>("draft_read_note", { key, rel });
+export const draftWriteNote = (key: string, rel: string, text: string) => invoke<void>("draft_write_note", { key, rel, text });
+export type Bump = "none" | "patch" | "minor" | "major";
+export const exportDraft = (key: string, dest: string, bump: Bump, install: boolean) =>
+  invoke<{ pack: PackSummary; installed: boolean }>("export_draft", { key, dest, bump, install });
 
 /** URL for a file inside an installed pack (served by Tauri's asset protocol). */
 export function packFileUrl(dir: string, relPath: string): string {
