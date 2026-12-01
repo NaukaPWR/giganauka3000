@@ -357,6 +357,19 @@ mod tests {
     }
 
     #[test]
+    fn slots_may_be_marked_vertical() {
+        let mut p = minimal();
+        p["items"].as_array_mut().unwrap().push(json!({ "id": "f", "section": "a", "type": "fill_schematic", "q": "?",
+            "image": "assets/x.svg", "palette": ["rezystor", "cewka"],
+            "slots": [{ "id": "s1", "x": 0, "y": 0, "w": 0.1, "h": 0.1, "answer": "cewka", "vertical": true }] }));
+        let files: HashSet<String> = HashSet::from(["assets/x.svg".to_string()]);
+        assert_eq!(validate_pack(&p, &files), vec![]);
+        p["items"][1]["slots"][0]["vertical"] = json!("yes");
+        let issues = validate_pack(&p, &files);
+        assert!(issues.iter().any(|i| i.kind == IssueKind::Schema), "{issues:?}");
+    }
+
+    #[test]
     fn exam_settings_are_checked() {
         let mut p = minimal();
         p["exam"] = json!({ "questions": 1, "timeMinutes": 5, "sectionWeights": { "a": 1, "zz": 2 },

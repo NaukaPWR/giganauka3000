@@ -48,7 +48,11 @@ function FillPicture({ item, pack, packDir, placed }: { item: FillSchematicItem;
             className={`slot filled ${correct[i] ? "slot-correct" : "slot-wrong"}`}
             style={{ left: `${slot.x * 100}%`, top: `${slot.y * 100}%`, width: `${slot.w * 100}%`, height: `${slot.h * 100}%` }}
           >
-            {sym ? <SymbolIcon symbol={resolveSymbol(sym, pack)} packDir={packDir} /> : <span className="slot-q">{i + 1}</span>}
+            {sym ? (
+              <SymbolIcon symbol={resolveSymbol(sym, pack)} packDir={packDir} vertical={slot.vertical} />
+            ) : (
+              <span className="slot-q">{i + 1}</span>
+            )}
           </span>
         );
       })}

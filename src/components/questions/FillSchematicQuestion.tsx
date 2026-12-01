@@ -67,7 +67,7 @@ function SlotBox({ slot, index, placed, pack, packDir, state, onClick }: {
       aria-label={symbol ? pl.quiz.slotFilled(index + 1, symbol.label) : pl.quiz.slotEmpty(index + 1)}
       title={symbol?.label}
     >
-      {symbol ? <SymbolIcon symbol={symbol} packDir={packDir} /> : <span className="slot-q">{index + 1}</span>}
+      {symbol ? <SymbolIcon symbol={symbol} packDir={packDir} vertical={slot.vertical} /> : <span className="slot-q">{index + 1}</span>}
     </button>
   );
 }

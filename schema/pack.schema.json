@@ -311,7 +311,11 @@
               "id": { "$ref": "#/$defs/id" },
               "x": { "$ref": "#/$defs/unit" }, "y": { "$ref": "#/$defs/unit" },
               "w": { "$ref": "#/$defs/unit" }, "h": { "$ref": "#/$defs/unit" },
-              "answer": { "$ref": "#/$defs/symbolId" }
+              "answer": { "$ref": "#/$defs/symbolId" },
+              "vertical": {
+                "description": "Luka leży na pionowym przewodzie: aplikacja obraca symbol o 90°. Domyślnie false.",
+                "type": "boolean"
+              }
             }
           }
         }

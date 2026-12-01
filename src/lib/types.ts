@@ -105,6 +105,8 @@ export interface Slot {
   h: number;
   /** Symbol id */
   answer: string;
+  /** The slot sits on a vertical wire: built-in symbols are turned 90°. */
+  vertical?: boolean;
 }
 
 export interface FillSchematicItem extends ItemBase {

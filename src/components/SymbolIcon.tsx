@@ -5,10 +5,12 @@ interface Props {
   symbol: SymbolInfo;
   packDir: string;
   className?: string;
+  /** Turn a built-in symbol 90° for a vertical wire (pack images are shown as drawn). */
+  vertical?: boolean;
 }
 
 /** Drawing of a schematic symbol: built-in SVG, the pack's own image, or a placeholder. */
-export function SymbolIcon({ symbol, packDir, className }: Props) {
+export function SymbolIcon({ symbol, packDir, className, vertical = false }: Props) {
   const cls = ["symbol-icon", className ?? ""].join(" ").trim();
   if (symbol.kind === "image") return <img className={cls} src={packFileUrl(packDir, symbol.image)} alt="" draggable={false} />;
   if (symbol.kind === "unknown") {
@@ -24,7 +26,8 @@ export function SymbolIcon({ symbol, packDir, className }: Props) {
   return (
     <svg
       className={cls}
-      viewBox="0 0 80 60"
+      // Rotating 80×60 about its centre (40,30) gives the box x 10–70, y −10–70.
+      viewBox={vertical ? "10 -10 60 80" : "0 0 80 60"}
       aria-hidden="true"
       fill="none"
       stroke="currentColor"
@@ -32,7 +35,7 @@ export function SymbolIcon({ symbol, packDir, className }: Props) {
       strokeLinecap="round"
       strokeLinejoin="round"
       // Static markup from src/symbols/builtin.ts, not from packs.
-      dangerouslySetInnerHTML={{ __html: symbol.markup }}
+      dangerouslySetInnerHTML={{ __html: vertical ? `<g transform="rotate(90 40 30)">${symbol.markup}</g>` : symbol.markup }}
     />
   );
 }
