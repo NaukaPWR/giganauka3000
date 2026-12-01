@@ -26,3 +26,6 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 *.local
+
+# Mockups contain private course content; keep them local only
+docs/makiety/

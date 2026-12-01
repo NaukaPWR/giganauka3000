@@ -23,7 +23,7 @@ Pełna specyfikacja: **`docs/SPEC.md`**. Czytaj ją przed każdym nowym etapem.
 
 ## Zasady
 
-- Wygląd według makiet z `docs/makiety/` (tylko wzór, nie kopiuj ich składni). Kolory, zaokrąglenia, cienie i fonty wyłącznie jako tokeny w `src/styles/tokens.css`; fonty Fraunces i Nunito są dołączone lokalnie (`@fontsource-variable`), bez Google Fonts.
+- Wygląd według makiet z `docs/makiety/` (tylko wzór, nie kopiuj ich składni; folder jest w `.gitignore`, bo makiety zawierają treść z kursu). Kolory, zaokrąglenia, cienie i fonty wyłącznie jako tokeny w `src/styles/tokens.css`; fonty Fraunces i Nunito są dołączone lokalnie (`@fontsource-variable`), bez Google Fonts.
 - **Interfejs wyłącznie po polsku.** Wszystkie teksty UI trzymaj w jednym miejscu (`src/i18n/pl.ts`), nigdy nie wpisuj ich na sztywno w komponentach.
 - Kod, nazwy zmiennych i komentarze po angielsku. Commity po angielsku, krótko, w trybie rozkazującym.
 - **To repo jest publiczne.** Nie commituj żadnych materiałów z zajęć (slajdy, opracowania, paczki z prawdziwym materiałem). `*.gnpack` jest w `.gitignore`. Wyjątek: `examples/`, gdzie leżą tylko paczki demo z własnoręcznie napisaną treścią.
