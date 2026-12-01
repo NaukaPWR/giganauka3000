@@ -4,7 +4,7 @@ pub mod backend;
 pub mod config;
 pub mod summary;
 
-use auth::{Access, AuthError, DeviceCode, Endpoints, GitHubUser, KeyringStore, TokenStore};
+use auth::{Access, AuthError, DeviceCode, Endpoints, GitHubUser, TokenStore};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -37,12 +37,13 @@ pub struct SocialStatus {
     pub offline: bool,
 }
 
-impl Default for Social {
-    fn default() -> Self {
+impl Social {
+    /// `store` is wrapped so the underlying keychain (or dev file) is read once per run.
+    pub fn new(store: Box<dyn TokenStore>) -> Self {
         Self {
             agent: auth::agent(),
             endpoints: Endpoints::default(),
-            store: Box::new(KeyringStore),
+            store: Box::new(auth::CachedStore::new(store)),
             pending: Mutex::new(None),
             cancel: AtomicBool::new(false),
             syncing: Mutex::new(()),

@@ -211,9 +211,11 @@ pub trait TokenStore: Send + Sync {
     fn clear(&self) -> Result<(), AuthError>;
 }
 
-/// System keychain (macOS Keychain, Windows Credential Manager).
+/// System keychain (macOS Keychain, Windows Credential Manager). Used by release builds.
+#[cfg_attr(debug_assertions, allow(dead_code))]
 pub struct KeyringStore;
 
+#[cfg_attr(debug_assertions, allow(dead_code))]
 impl KeyringStore {
     fn entry() -> Result<keyring::Entry, AuthError> {
         keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).map_err(|e| AuthError::Keychain { detail: e.to_string() })
@@ -238,6 +240,109 @@ impl TokenStore for KeyringStore {
         match Self::entry()?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(AuthError::Keychain { detail: e.to_string() }),
+        }
+    }
+}
+
+/// Reads the underlying store at most once per app run and keeps the tokens in memory;
+/// writes go through only on sign-in, refresh and sign-out. Avoids repeated keychain prompts.
+pub struct CachedStore {
+    inner: Box<dyn TokenStore>,
+    /// None = not read yet; Some(x) = what the store held (or holds after our writes).
+    cached: std::sync::Mutex<Option<Option<Tokens>>>,
+}
+
+impl CachedStore {
+    pub fn new(inner: Box<dyn TokenStore>) -> Self {
+        Self { inner, cached: std::sync::Mutex::new(None) }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Option<Tokens>>> {
+        self.cached.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl TokenStore for CachedStore {
+    fn load(&self) -> Result<Option<Tokens>, AuthError> {
+        let mut cached = self.lock();
+        if let Some(t) = cached.as_ref() {
+            return Ok(t.clone());
+        }
+        // One attempt per run: even a refused read is remembered (as signed out),
+        // so the keychain does not ask again and again.
+        let result = self.inner.load();
+        *cached = Some(result.as_ref().ok().cloned().flatten());
+        result
+    }
+
+    fn save(&self, t: &Tokens) -> Result<(), AuthError> {
+        self.inner.save(t)?;
+        *self.lock() = Some(Some(t.clone()));
+        Ok(())
+    }
+
+    fn clear(&self) -> Result<(), AuthError> {
+        self.inner.clear()?;
+        *self.lock() = Some(None);
+        Ok(())
+    }
+}
+
+/// Development builds only: tokens in a file in the app data directory (mode 0600),
+/// so debug runs never touch the keychain. Release builds use [`KeyringStore`].
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
+pub struct FileStore {
+    path: std::path::PathBuf,
+}
+
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
+impl FileStore {
+    pub fn new(path: std::path::PathBuf) -> Self {
+        Self { path }
+    }
+}
+
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
+fn file_err(e: impl std::fmt::Display) -> AuthError {
+    AuthError::Keychain { detail: e.to_string() }
+}
+
+impl TokenStore for FileStore {
+    fn load(&self) -> Result<Option<Tokens>, AuthError> {
+        match std::fs::read(&self.path) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes).ok()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(file_err(e)),
+        }
+    }
+
+    fn save(&self, t: &Tokens) -> Result<(), AuthError> {
+        use std::io::Write;
+        let json = serde_json::to_vec(t).map_err(file_err)?;
+        let tmp = self.path.with_extension("json.tmp");
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp).map_err(file_err)?;
+        f.write_all(&json).map_err(file_err)?;
+        drop(f);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)).map_err(file_err)?;
+        }
+        std::fs::rename(&tmp, &self.path).map_err(file_err)
+    }
+
+    fn clear(&self) -> Result<(), AuthError> {
+        match std::fs::remove_file(&self.path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(file_err(e)),
         }
     }
 }
@@ -446,6 +551,68 @@ pub mod tests {
         let (base, _) = fake_server(vec![(200, r#"{"error":"bad_refresh_token"}"#)]);
         assert_eq!(valid_token(&store, &agent, &ep(&base), "C", 90_000).unwrap(), None);
         assert_eq!(store.load().unwrap(), None);
+    }
+
+    /// Counts reads of the wrapped store.
+    struct CountingStore(MemoryStore, std::sync::atomic::AtomicUsize);
+
+    impl TokenStore for CountingStore {
+        fn load(&self) -> Result<Option<Tokens>, AuthError> {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.0.load()
+        }
+        fn save(&self, t: &Tokens) -> Result<(), AuthError> {
+            self.0.save(t)
+        }
+        fn clear(&self) -> Result<(), AuthError> {
+            self.0.clear()
+        }
+    }
+
+    #[test]
+    fn cached_store_reads_the_inner_store_once() {
+        let inner = Arc::new(CountingStore(MemoryStore::default(), std::sync::atomic::AtomicUsize::new(0)));
+        struct Shared(Arc<CountingStore>);
+        impl TokenStore for Shared {
+            fn load(&self) -> Result<Option<Tokens>, AuthError> {
+                self.0.load()
+            }
+            fn save(&self, t: &Tokens) -> Result<(), AuthError> {
+                self.0.save(t)
+            }
+            fn clear(&self) -> Result<(), AuthError> {
+                self.0.clear()
+            }
+        }
+        let store = CachedStore::new(Box::new(Shared(inner.clone())));
+        let t = Tokens { access_token: "a".into(), refresh_token: None, expires_at: None, refresh_expires_at: None };
+        assert_eq!(store.load().unwrap(), None);
+        assert_eq!(store.load().unwrap(), None);
+        store.save(&t).unwrap();
+        assert_eq!(store.load().unwrap(), Some(t.clone()));
+        store.clear().unwrap();
+        assert_eq!(store.load().unwrap(), None);
+        assert_eq!(inner.1.load(std::sync::atomic::Ordering::Relaxed), 1, "the inner store is read only once");
+        assert_eq!(inner.0.load().unwrap(), None, "writes still reach the inner store");
+    }
+
+    #[test]
+    fn file_store_is_private_and_round_trips() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("tokens-dev.json");
+        let store = FileStore::new(path.clone());
+        assert_eq!(store.load().unwrap(), None);
+        let t = Tokens { access_token: "a".into(), refresh_token: Some("r".into()), expires_at: Some(1), refresh_expires_at: None };
+        store.save(&t).unwrap();
+        assert_eq!(FileStore::new(path.clone()).load().unwrap(), Some(t));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        store.clear().unwrap();
+        store.clear().unwrap();
+        assert!(!path.exists());
     }
 
     #[test]

@@ -30,6 +30,18 @@ struct AppState {
 use social::auth::{AuthError, DeviceCode};
 use social::SocialStatus;
 
+/// Release builds keep GitHub tokens in the system keychain. Development builds use a private
+/// file in the app data directory instead, so debug runs never trigger keychain prompts.
+#[cfg(not(debug_assertions))]
+fn token_store(_data: &std::path::Path) -> Box<dyn social::auth::TokenStore> {
+    Box::new(social::auth::KeyringStore)
+}
+
+#[cfg(debug_assertions)]
+fn token_store(data: &std::path::Path) -> Box<dyn social::auth::TokenStore> {
+    Box::new(social::auth::FileStore::new(data.join("tokens-dev.json")))
+}
+
 /// Runs blocking network work off the async runtime.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, AuthError> + Send + 'static) -> Result<T, AuthError> {
     tauri::async_runtime::spawn_blocking(f).await.unwrap_or_else(|e| Err(AuthError::Network { detail: e.to_string() }))
@@ -511,7 +523,7 @@ pub fn run() {
                 packs,
                 study,
                 drafts,
-                social: std::sync::Arc::new(social::Social::default()),
+                social: std::sync::Arc::new(social::Social::new(token_store(&data))),
                 social_cache: data.join("social-cache.json"),
             });
             Ok(())

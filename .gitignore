@@ -37,3 +37,7 @@ docs/makiety/
 *.key
 *.pem
 secrets.*
+
+# Dev-build GitHub tokens (normally in the app data dir, never in the repo)
+tokens-dev.json
+*.json.tmp
