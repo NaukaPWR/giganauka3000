@@ -16,6 +16,7 @@ Pełna specyfikacja: **`docs/SPEC.md`**. Czytaj ją przed każdym nowym etapem.
 - `npm install`: zależności
 - `npm run tauri dev`: uruchomienie w trybie deweloperskim
 - `npm run tauri build`: lokalny build (macOS)
+- `npm test`: testy jednostkowe UI (vitest); `cargo test` w `src-tauri/`: testy rdzenia (import, walidacja, postęp)
 - Buildy Windows robi wyłącznie GitHub Actions, lokalnie budujemy tylko na Macu.
 - `python3 tools/validate_pack.py examples/demo`: walidacja paczki (wymaga `pip install -r tools/requirements.txt`)
 - `python3 tools/build_pack.py examples/demo`: folder → `dist/<id>-<wersja>.gnpack`
@@ -48,5 +49,6 @@ docs/SPEC.md      specyfikacja
 
 ## Stan prac
 
-- [ ] M0 Fundament: szkielet Tauri, CI
+- [x] M0 Fundament: szkielet Tauri, CI (workflow wydań jeszcze nieprzetestowany na GitHubie)
 - [x] M0 Fundament: schemat `schema/pack.schema.json` + `schema/symbols.json`, walidator, build_pack, paczka demo, konwerter aplikacji Kolos
+- [x] M1 Rdzeń: biblioteka, import z walidacją, ekran paczki, notatki, quiz mcq/order/open, fiszki, postęp w `progress.json`

@@ -1,0 +1,180 @@
+//! Pack validation: the bundled JSON schema plus the semantic checks the schema cannot express.
+//! Mirrors `tools/validate_pack.py` (errors only; warnings are the validator's job).
+
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::HashSet;
+use std::sync::LazyLock;
+
+const SCHEMA_SRC: &str = include_str!("../../schema/pack.schema.json");
+
+static VALIDATOR: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
+    let schema: Value = serde_json::from_str(SCHEMA_SRC).expect("bundled schema is valid JSON");
+    jsonschema::options()
+        .should_validate_formats(true)
+        .build(&schema)
+        .expect("bundled schema compiles")
+});
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum IssueKind {
+    /// pack.json does not match the schema; `detail` holds the failing keyword.
+    Schema,
+    DuplicateSectionId,
+    DuplicateItemId,
+    UnknownSection,
+    CorrectOutOfRange,
+    MissingFile,
+    UnsafePath,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Issue {
+    pub kind: IssueKind,
+    /// Readable location, e.g. `items[3].options` or a file name.
+    pub at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+impl Issue {
+    pub fn new(kind: IssueKind, at: impl Into<String>, detail: Option<String>) -> Self {
+        Self { kind, at: at.into(), detail }
+    }
+}
+
+/// Turns a JSON pointer (`/items/3/options`) into `pack.json` style notation (`items[3].options`).
+fn readable_path(pointer: &str) -> String {
+    let mut out = String::new();
+    for seg in pointer.split('/').filter(|s| !s.is_empty()) {
+        if seg.chars().all(|c| c.is_ascii_digit()) {
+            out.push_str(&format!("[{seg}]"));
+        } else {
+            if !out.is_empty() {
+                out.push('.');
+            }
+            out.push_str(&seg.replace("~1", "/").replace("~0", "~"));
+        }
+    }
+    if out.is_empty() { "pack.json".into() } else { out }
+}
+
+/// Validates `pack.json` against the schema and checks references to `files` (paths inside the pack).
+pub fn validate_pack(pack: &Value, files: &HashSet<String>) -> Vec<Issue> {
+    let mut issues: Vec<Issue> = Vec::new();
+    for err in VALIDATOR.iter_errors(pack) {
+        let issue = Issue::new(
+            IssueKind::Schema,
+            readable_path(err.instance_path().as_str()),
+            Some(err.kind().keyword().to_string()),
+        );
+        if !issues.contains(&issue) {
+            issues.push(issue);
+        }
+    }
+    if !issues.is_empty() {
+        // The checks below assume a structurally valid pack.
+        return issues;
+    }
+
+    let need_file = |at: String, rel: Option<&str>, issues: &mut Vec<Issue>| {
+        if let Some(rel) = rel {
+            if !files.contains(rel) {
+                issues.push(Issue::new(IssueKind::MissingFile, at, Some(rel.to_string())));
+            }
+        }
+    };
+
+    need_file("meta.cover".into(), pack["meta"]["cover"].as_str(), &mut issues);
+
+    let mut section_ids = HashSet::new();
+    for (i, s) in pack["sections"].as_array().into_iter().flatten().enumerate() {
+        let id = s["id"].as_str().unwrap_or_default();
+        if !section_ids.insert(id) {
+            issues.push(Issue::new(IssueKind::DuplicateSectionId, format!("sections[{i}]"), Some(id.into())));
+        }
+        need_file(format!("sections[{i}].notes"), s["notes"].as_str(), &mut issues);
+    }
+
+    if let Some(symbols) = pack["symbols"].as_object() {
+        for (sym_id, sym) in symbols {
+            need_file(format!("symbols.{sym_id}"), sym["image"].as_str(), &mut issues);
+        }
+    }
+
+    let mut item_ids = HashSet::new();
+    for (i, it) in pack["items"].as_array().into_iter().flatten().enumerate() {
+        let at = format!("items[{i}]");
+        let id = it["id"].as_str().unwrap_or_default();
+        if !item_ids.insert(id) {
+            issues.push(Issue::new(IssueKind::DuplicateItemId, at.clone(), Some(id.into())));
+        }
+        let section = it["section"].as_str().unwrap_or_default();
+        if !section_ids.contains(section) {
+            issues.push(Issue::new(IssueKind::UnknownSection, at.clone(), Some(section.into())));
+        }
+        need_file(format!("{at}.image"), it["image"].as_str(), &mut issues);
+        match it["type"].as_str() {
+            Some("mcq") => {
+                let n = it["options"].as_array().map_or(0, Vec::len) as u64;
+                for c in it["correct"].as_array().into_iter().flatten() {
+                    if c.as_u64().is_some_and(|c| c >= n) {
+                        issues.push(Issue::new(IssueKind::CorrectOutOfRange, at.clone(), Some(c.to_string())));
+                    }
+                }
+            }
+            Some("sketch") => {
+                need_file(format!("{at}.reference"), it["reference"].as_str(), &mut issues);
+                need_file(format!("{at}.background"), it["background"].as_str(), &mut issues);
+            }
+            _ => {}
+        }
+    }
+    issues
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn minimal() -> Value {
+        json!({
+            "format": "giganauka/1",
+            "meta": { "id": "t", "title": "T", "version": "1.0.0", "language": "pl" },
+            "sections": [{ "id": "a", "title": "A" }],
+            "items": [
+                { "id": "q1", "section": "a", "type": "mcq", "q": "?", "options": ["x", "y"], "correct": [1] }
+            ]
+        })
+    }
+
+    #[test]
+    fn minimal_pack_is_valid() {
+        assert_eq!(validate_pack(&minimal(), &HashSet::new()), vec![]);
+    }
+
+    #[test]
+    fn schema_errors_have_readable_paths() {
+        let mut p = minimal();
+        p["items"][0]["options"] = json!(["only one"]);
+        let issues = validate_pack(&p, &HashSet::new());
+        assert!(issues.iter().any(|i| i.kind == IssueKind::Schema && i.at.starts_with("items[0]")), "{issues:?}");
+    }
+
+    #[test]
+    fn semantic_errors_are_reported() {
+        let mut p = minimal();
+        p["sections"][0]["notes"] = json!("notes/a.md");
+        p["items"][0]["correct"] = json!([5]);
+        let dup = p["items"][0].clone();
+        p["items"].as_array_mut().unwrap().push(dup);
+        p["items"][1]["section"] = json!("zzz");
+        let kinds: Vec<_> = validate_pack(&p, &HashSet::new()).into_iter().map(|i| i.kind).collect();
+        for k in [IssueKind::MissingFile, IssueKind::CorrectOutOfRange, IssueKind::DuplicateItemId, IssueKind::UnknownSection] {
+            assert!(kinds.contains(&k), "missing {k:?} in {kinds:?}");
+        }
+    }
+}
