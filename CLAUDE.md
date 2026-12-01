@@ -27,6 +27,7 @@ Pełna specyfikacja: **`docs/SPEC.md`**. Czytaj ją przed każdym nowym etapem.
 - **Interfejs wyłącznie po polsku.** Wszystkie teksty UI trzymaj w jednym miejscu (`src/i18n/pl.ts`), nigdy nie wpisuj ich na sztywno w komponentach.
 - Kod, nazwy zmiennych i komentarze po angielsku. Commity po angielsku, krótko, w trybie rozkazującym.
 - **To repo jest publiczne.** Nie commituj żadnych materiałów z zajęć (slajdy, opracowania, paczki z prawdziwym materiałem). `*.gnpack` jest w `.gitignore`. Wyjątek: `examples/`, gdzie leżą tylko paczki demo z własnoręcznie napisaną treścią.
+- Znajomi (M6.5): token GitHuba tylko w pęku kluczy systemu, całe HTTP tylko w Ruście (`src-tauri/src/social/`); udostępnianie domyślnie wyłączone i wysyła wyłącznie podsumowanie `giganauka-postep/1`. Konfiguracja GitHuba: `docs/GITHUB-SETUP.md`.
 - **Żadnych kluczy API ani tokenów** w kodzie, konfiguracji, testach ani w buildzie aplikacji. Sekrety lokalnie tylko ze zmiennych środowiskowych, a u użytkowników z pęku kluczy systemu. Hook `.githooks/pre-commit` blokuje commit z sekretem (gitleaks); po sklonowaniu włącz go: `git config core.hooksPath .githooks` (wymaga `brew install gitleaks`).
 - Format paczki jest kontraktem. Zmiany w `pack.json` tylko razem z aktualizacją `docs/SPEC.md`, `schema/pack.schema.json` i walidatora.
 - Do testów importu używaj `examples/demo-elektrotechnika.gnpack`: ma po jednym pytaniu każdego typu (mcq jedno- i wielokrotny, flashcard, open, formula, numeric, order, hotspot, fill_schematic, sketch) i notatki z LaTeX-em, tabelami i obrazkiem SVG.
@@ -60,3 +61,4 @@ docs/SPEC.md      specyfikacja
 - [x] M4 Symulacja kolosa: losowanie z wagami działów, zegar, pomijanie na koniec, samoocena otwartych, ocena PWr w rdzeniu, przegląd błędów, historia, odznaki kolosa
 - [x] M5 Schematy: `hotspot`, `fill_schematic` z oceną częściową, `sketch` na canvasie, 42 symbole wbudowane, kontrole symboli i obszarów przy imporcie
 - [ ] M6 Edytor: zaimplementowany (szkice w `drafts/`, formularze wszystkich typów z podglądem, edytory obszarów i luk, notatki, kolos, symbole, eksport z podbiciem wersji); czeka na ręczny test w oknie aplikacji
+- [ ] M6.5 Znajomi: zaimplementowane (logowanie device flow, podsumowanie i podgląd, publikacja/pobieranie/usuwanie przez Contents API, cache offline, ekran z rankingiem, seriami, wspólnymi paczkami i feedem); logowanie i podgląd sprawdzone ręcznie, publikacja czeka na test z drugim kontem

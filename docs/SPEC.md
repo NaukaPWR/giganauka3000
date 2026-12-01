@@ -225,6 +225,13 @@ generowanych przez aplikację.
   (kod do wpisania w przeglądarce); OAuth App z zakresem `repo` dawałaby dostęp do wszystkich prywatnych repo
   użytkownika, a tego nie chcemy.
 - `client_id` aplikacji GitHub nie jest tajny i może być w kodzie. Token trafia do pęku kluczy systemu.
+- Ustalone w M6.5: organizacja **NaukaPWR**, repo `NaukaPWR/giganauka-postepy`; kroki konfiguracji z dokładnymi uprawnieniami: `docs/GITHUB-SETUP.md`.
+  App ma jedno uprawnienie *Contents* (Read and write) dla obu repo, a „tylko odczyt paczek” zapewnia rola zespołu (token użytkownika = część wspólna uprawnień App i osoby).
+  Device flow i odświeżanie jego tokenów (8 h, refresh 6 miesięcy, jednorazowy) nie wymagają client secret. Całe HTTP jest w rdzeniu Rust; token nigdy nie trafia do interfejsu.
+- Synchronizacja: pobieranie przy starcie, przy otwarciu ekranu (najwyżej co minutę) i co 15 minut; publikacja po zakończonej sesji, najwyżej co 10 minut,
+  i tylko przy włączonym udostępnianiu. Konflikt `sha` → jedno ponowienie. Odczytane pliki są sprawdzane (format, `login` = nazwa pliku) i przycinane.
+- `badges` w pliku to stałe nazwy (`tydzien-bez-przerwy`, `setka-fiszek`, `tysiac-xp`, `dzial-opanowany`, `kolos-zdany`, `celujacy`), niezależne od wewnętrznych id.
+  Wpisy `recent` aplikacja pisze bez form zależnych od płci („30 fiszek z „Fotowoltaika””, „kolos z „OZE”: 4.0 (72%)”).
 
 ### Gotowość na „kiedyś publicznie”
 - Cała komunikacja przez interfejs `SocialBackend` (`publish(stats)`, `fetchAll()`, `deleteMine()`);
