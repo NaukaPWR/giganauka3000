@@ -29,3 +29,11 @@ Thumbs.db
 
 # Mockups contain private course content; keep them local only
 docs/makiety/
+
+# Secrets: never commit (see CLAUDE.md)
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets.*

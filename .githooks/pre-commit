@@ -1,0 +1,12 @@
+#!/bin/sh
+# Blocks commits that contain secrets (API keys, tokens) by scanning staged changes with gitleaks.
+# Enable once per clone:  git config core.hooksPath .githooks
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed (brew install gitleaks); commit aborted." >&2
+  exit 1
+fi
+if ! gitleaks git --pre-commit --staged --redact --no-banner --log-level warn .; then
+  echo "pre-commit: gitleaks found a possible secret in staged changes; commit aborted." >&2
+  echo "Remove it, use an environment variable instead, and stage again." >&2
+  exit 1
+fi
