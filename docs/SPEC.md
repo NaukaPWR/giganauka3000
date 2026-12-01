@@ -1,4 +1,4 @@
-# giganauka3000 — specyfikacja v0.3
+# giganauka3000 — specyfikacja v0.4
 
 Desktopowa aplikacja do nauki na kolokwia i egzaminy (Windows + macOS, standalone).
 Aplikacja to sama „powłoka”. Materiał do nauki wgrywa się jako **paczki** (`.gnpack`).
@@ -178,6 +178,63 @@ Pełny, wiążący opis formatu: `schema/pack.schema.json`.
 - Odznaki: „Dział opanowany” (wszystkie pytania w pudełku 5), „Kolos zdany”, „5.5 w symulacji”, „7 dni z rzędu”…
 - Pasek opanowania na każdym dziale i paczce.
 
+## 5a. Znajomi: wspólne postępy
+
+Cel: widzieć postępy kilku znajomych z roku, bez własnego serwera. Teraz prywatnie (5–6 osób),
+ale tak, żeby później dało się przejść na większą skalę bez zmiany formatu danych.
+
+### Jak to działa
+- W organizacji GitHub jest prywatne repo **`giganauka-postepy`**. Zespół „znajomi” ma w nim prawo zapisu
+  (do `giganauka-paczki` tylko odczyt).
+- Każdy użytkownik zapisuje **tylko swój plik** `uzytkownicy/<login>.json`: po zakończonej sesji nauki,
+  najczęściej co 10 minut. Zapis przez GitHub Contents API z `sha` (konflikt → pobierz ponownie i ponów).
+- Aplikacja pobiera pliki wszystkich przy starcie i co 15 minut; ostatni stan trzyma w pamięci podręcznej,
+  więc ekran „Znajomi” działa też offline.
+- **Udostępnianie jest dobrowolne:** przełącznik „Pokazuj mój postęp znajomym” w ustawieniach,
+  domyślnie wyłączony, z podglądem tego, co zostanie wysłane, i przyciskiem „Usuń moje dane” (kasuje plik).
+
+### Co jest w pliku (tylko podsumowanie)
+
+```json
+{
+  "format": "giganauka-postep/1",
+  "login": "oskar",
+  "name": "Oskar",
+  "updated": "2026-12-01T18:20:00Z",
+  "level": 7,
+  "xp": { "total": 1240, "week": 310, "weekStart": "2026-11-30" },
+  "streak": { "current": 12, "best": 15 },
+  "badges": ["tydzien-bez-przerwy", "setka-fiszek"],
+  "packs": { "pwr-w5-oze": { "version": "1.0.0", "mastered": 0.38, "lastStudied": "2026-12-01" } },
+  "recent": [ { "at": "2026-12-01T18:05:00Z", "text": "przerobił 30 fiszek z fotowoltaiki" } ]
+}
+```
+
+Nigdy nie wysyłamy odpowiedzi, notatek, treści pytań ani materiałów. `recent` to maks. 5 krótkich wpisów
+generowanych przez aplikację.
+
+### Ekran „Znajomi”
+- **Ranking tygodnia:** XP od poniedziałku (zeruje się co tydzień, nowa osoba ma szansę).
+- **Serie dni** wszystkich.
+- **Wspólne paczki:** porównanie opanowania tej samej paczki („Kuba 61%, Ty 38%”).
+- **Ostatnio:** krótki feed z `recent`, w ciepłym tonie, bez wytykania nieaktywnych.
+
+### Logowanie
+- **GitHub App** (nie OAuth App) zainstalowana na organizacji, z uprawnieniem *Contents* tylko do
+  `giganauka-paczki` (odczyt) i `giganauka-postepy` (zapis). Token użytkownika przez **device flow**
+  (kod do wpisania w przeglądarce); OAuth App z zakresem `repo` dawałaby dostęp do wszystkich prywatnych repo
+  użytkownika, a tego nie chcemy.
+- `client_id` aplikacji GitHub nie jest tajny i może być w kodzie. Token trafia do pęku kluczy systemu.
+
+### Gotowość na „kiedyś publicznie”
+- Cała komunikacja przez interfejs `SocialBackend` (`publish(stats)`, `fetchAll()`, `deleteMine()`);
+  implementacja `GitHubRepoBackend` teraz, później np. Supabase z regułami „każdy zapisuje tylko swój wiersz”
+  albo własne API, bez zmian w interfejsie i formacie `giganauka-postep/1`.
+- Pojęcie **grupy** (teraz jedna: repo w organizacji) zostawiamy w modelu danych, żeby później obsłużyć
+  wiele grup (rok, kierunek, koło naukowe).
+- Ograniczenie wersji GitHub: każdy członek może technicznie nadpisać cudzy plik (historia gita pokazuje kto).
+  Przy otwarciu publicznym backend z regułami po stronie serwera jest wymagany.
+
 ## 6. Edytor paczek
 
 - Formularz pytania dla każdego typu z podglądem na żywo (Markdown + KaTeX).
@@ -239,6 +296,7 @@ Stałe reguły konwersji (styl pytań, dystraktory, poziom trudności) warto zap
 | **M4 Symulacja kolosa** | losowanie, czas, ocena PWr, przegląd błędów | test generalny |
 | **M5 Schematy** | `hotspot`, `fill_schematic`, `sketch`, biblioteka symboli | schematy |
 | **M6 Edytor** | pełny edytor paczek, w tym edytory obrazkowe | znajomi tworzą paczki |
+| **M6.5 Znajomi** | organizacja GitHub, GitHub App + device flow, `giganauka-postepy`, `SocialBackend`, ekran „Znajomi” (sekcja 5a) | widzimy swoje postępy |
 | **M7 Dystrybucja** | organizacja GitHub, logowanie device flow, katalog paczek, auto-update, eksport postępu | gotowe dla roku |
 
 ## 10. Otwarte kwestie
