@@ -11,8 +11,8 @@ export type ItemType =
   | "fill_schematic"
   | "sketch";
 
-/** Types that M1 can study; the rest are shown as "coming soon". */
-export const SUPPORTED_TYPES: ReadonlySet<ItemType> = new Set(["mcq", "flashcard", "open", "order"]);
+/** Types the app can study so far; the rest are shown as "coming soon". */
+export const SUPPORTED_TYPES: ReadonlySet<ItemType> = new Set(["mcq", "flashcard", "open", "order", "formula", "numeric"]);
 
 interface ItemBase {
   id: string;
@@ -52,11 +52,33 @@ export interface OrderItem extends ItemBase {
   steps: string[];
 }
 
-export interface UnsupportedItem extends ItemBase {
-  type: "formula" | "numeric" | "hotspot" | "fill_schematic" | "sketch";
+export interface FormulaItem extends ItemBase {
+  type: "formula";
+  q: string;
+  /** Expression in math.js syntax. */
+  answer: string;
+  /** Variable name → [min, max] range used for equivalence checking. */
+  variables: Record<string, [number, number]>;
+  display?: string;
+  lhs?: string;
+  tolerance?: number;
 }
 
-export type Item = McqItem | FlashcardItem | OpenItem | OrderItem | UnsupportedItem;
+export interface NumericItem extends ItemBase {
+  type: "numeric";
+  q: string;
+  answer: number;
+  unit?: string;
+  tolerance?: number;
+  absTolerance?: number;
+  solution?: string;
+}
+
+export interface UnsupportedItem extends ItemBase {
+  type: "hotspot" | "fill_schematic" | "sketch";
+}
+
+export type Item = McqItem | FlashcardItem | OpenItem | OrderItem | FormulaItem | NumericItem | UnsupportedItem;
 
 export interface Section {
   id: string;
@@ -123,7 +145,10 @@ export type IssueKind =
   | "unknownSection"
   | "correctOutOfRange"
   | "missingFile"
-  | "unsafePath";
+  | "unsafePath"
+  | "emptyRange"
+  | "formulaChars"
+  | "formulaSymbols";
 
 export interface Issue {
   kind: IssueKind;

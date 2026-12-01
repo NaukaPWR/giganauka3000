@@ -925,6 +925,127 @@ kbd {
   color: var(--muted);
 }
 
+/* formula / numeric */
+
+.math-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.math-lhs {
+  flex: none;
+  font-size: 1.15rem;
+}
+
+.math-input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: 1.05rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.math-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.math-input[readonly] {
+  background: var(--surface-2);
+}
+
+.math-input-number {
+  flex: 0 1 260px;
+}
+
+.math-unit {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.math-preview {
+  min-height: 2.2em;
+  padding: 6px 2px 0;
+  font-size: 1.1rem;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 8px;
+  font-size: 0.9rem;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: var(--accent);
+}
+
+.chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.chip-tex {
+  color: var(--muted);
+}
+
+.input-error {
+  margin: 8px 0 0;
+  color: var(--bad);
+  font-weight: 600;
+}
+
+.math-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 24px;
+}
+
+.math-compare .katex-display {
+  margin: 6px 0 0;
+  text-align: left;
+}
+
+.math-compare .katex-display > .katex {
+  text-align: left;
+}
+
+.math-value {
+  margin: 4px 0 0;
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+
+.math-compare .hint {
+  margin: 2px 0 0;
+}
+
+.math-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--almost);
+  font-weight: 600;
+}
+
 /* coming soon */
 
 .coming-soon {

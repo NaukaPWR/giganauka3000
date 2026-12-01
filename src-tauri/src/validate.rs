@@ -27,6 +27,12 @@ pub enum IssueKind {
     CorrectOutOfRange,
     MissingFile,
     UnsafePath,
+    /// formula: a variable range `[lo, hi]` with lo >= hi; `detail` is the variable name.
+    EmptyRange,
+    /// formula: `answer` contains a character outside the allowed set; `detail` is the character.
+    FormulaChars,
+    /// formula: `answer` uses names that are neither variables nor known functions; `detail` lists them.
+    FormulaSymbols,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -59,6 +65,49 @@ fn readable_path(pointer: &str) -> String {
         }
     }
     if out.is_empty() { "pack.json".into() } else { out }
+}
+
+/// Functions and constants a formula may use.
+/// Keep in sync with `_FUNCS` in tools/validate_pack.py and `FUNCTIONS` in src/lib/mathcheck.ts.
+const FORMULA_NAMES: &[&str] = &[
+    "sqrt", "exp", "log", "ln", "log10", "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "abs",
+    "pi", "e",
+];
+
+/// Static checks of a formula `answer` (the same as `check_formula` in validate_pack.py, minus evaluation).
+fn check_formula(expr: &str, variables: &serde_json::Map<String, Value>) -> Option<(IssueKind, String)> {
+    if let Some(c) = expr
+        .chars()
+        .find(|c| !(c.is_ascii_alphanumeric() || c.is_whitespace() || "_+-*/^().,".contains(*c)))
+    {
+        return Some((IssueKind::FormulaChars, c.to_string()));
+    }
+    let mut unknown: Vec<String> = Vec::new();
+    let mut chars = expr.char_indices().peekable();
+    while let Some((start, c)) = chars.next() {
+        if !(c.is_ascii_alphabetic() || c == '_') {
+            continue;
+        }
+        let mut end = start + c.len_utf8();
+        while let Some(&(i, n)) = chars.peek() {
+            if n.is_ascii_alphanumeric() || n == '_' {
+                end = i + n.len_utf8();
+                chars.next();
+            } else {
+                break;
+            }
+        }
+        let name = &expr[start..end];
+        if !variables.contains_key(name) && !FORMULA_NAMES.contains(&name) && !unknown.iter().any(|u| u == name) {
+            unknown.push(name.to_string());
+        }
+    }
+    if unknown.is_empty() {
+        None
+    } else {
+        unknown.sort();
+        Some((IssueKind::FormulaSymbols, unknown.join(", ")))
+    }
 }
 
 /// Validates `pack.json` against the schema and checks references to `files` (paths inside the pack).
@@ -125,6 +174,20 @@ pub fn validate_pack(pack: &Value, files: &HashSet<String>) -> Vec<Issue> {
                     }
                 }
             }
+            Some("formula") => {
+                let empty = serde_json::Map::new();
+                let variables = it["variables"].as_object().unwrap_or(&empty);
+                for (name, range) in variables {
+                    let lo = range[0].as_f64().unwrap_or(f64::NAN);
+                    let hi = range[1].as_f64().unwrap_or(f64::NAN);
+                    if !(lo < hi) {
+                        issues.push(Issue::new(IssueKind::EmptyRange, format!("{at}.variables"), Some(name.clone())));
+                    }
+                }
+                if let Some((kind, detail)) = check_formula(it["answer"].as_str().unwrap_or_default(), variables) {
+                    issues.push(Issue::new(kind, format!("{at}.answer"), Some(detail)));
+                }
+            }
             Some("sketch") => {
                 need_file(format!("{at}.reference"), it["reference"].as_str(), &mut issues);
                 need_file(format!("{at}.background"), it["background"].as_str(), &mut issues);
@@ -162,6 +225,28 @@ mod tests {
         p["items"][0]["options"] = json!(["only one"]);
         let issues = validate_pack(&p, &HashSet::new());
         assert!(issues.iter().any(|i| i.kind == IssueKind::Schema && i.at.starts_with("items[0]")), "{issues:?}");
+    }
+
+    #[test]
+    fn formula_answers_are_checked() {
+        let mut p = minimal();
+        let formula = json!({
+            "id": "f1", "section": "a", "type": "formula", "q": "?",
+            "answer": "sqrt(3)*U*I*cos(phi) + 1e3",
+            "variables": { "U": [1, 10], "I": [1, 10], "phi": [0, 1.5], "e3": [1, 2] }
+        });
+        p["items"].as_array_mut().unwrap().push(formula);
+        assert_eq!(validate_pack(&p, &HashSet::new()), vec![]);
+
+        p["items"][1]["answer"] = json!("U*R + foo(I) + R");
+        p["items"][1]["variables"]["I"] = json!([5, 5]);
+        let issues = validate_pack(&p, &HashSet::new());
+        assert!(issues.contains(&Issue::new(IssueKind::FormulaSymbols, "items[1].answer", Some("R, foo".into()))), "{issues:?}");
+        assert!(issues.contains(&Issue::new(IssueKind::EmptyRange, "items[1].variables", Some("I".into()))), "{issues:?}");
+
+        p["items"][1]["answer"] = json!("U == I");
+        let issues = validate_pack(&p, &HashSet::new());
+        assert!(issues.iter().any(|i| i.kind == IssueKind::FormulaChars), "{issues:?}");
     }
 
     #[test]

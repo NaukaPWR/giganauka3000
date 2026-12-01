@@ -22,6 +22,12 @@ export function issueMessage(issue: Issue): string {
       return t.issue.missingFile(issue.at, d);
     case "unsafePath":
       return t.issue.unsafePath(issue.at);
+    case "emptyRange":
+      return t.issue.emptyRange(issue.at, d);
+    case "formulaChars":
+      return t.issue.formulaChars(issue.at, d);
+    case "formulaSymbols":
+      return t.issue.formulaSymbols(issue.at, d);
   }
 }
 

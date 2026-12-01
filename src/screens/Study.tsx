@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import { Markdown } from "../components/Markdown";
 import { FlashcardView } from "../components/questions/FlashcardView";
+import { FormulaQuestion } from "../components/questions/FormulaQuestion";
 import { McqQuestion } from "../components/questions/McqQuestion";
+import { NumericQuestion } from "../components/questions/NumericQuestion";
 import { OpenQuestion } from "../components/questions/OpenQuestion";
 import { OrderQuestion } from "../components/questions/OrderQuestion";
 import { pl } from "../i18n/pl";
@@ -144,6 +146,8 @@ export function Study({ loaded, mode, sectionId, itemIds, onRecorded, onRestart,
           {item.type === "mcq" && <McqQuestion item={item} packDir={dir} answered={answered} onAnswer={answer} />}
           {item.type === "order" && <OrderQuestion item={item} packDir={dir} answered={answered} onAnswer={answer} />}
           {item.type === "open" && <OpenQuestion item={item} packDir={dir} answered={answered} onAnswer={answer} />}
+          {item.type === "formula" && <FormulaQuestion item={item} answered={answered} onAnswer={answer} />}
+          {item.type === "numeric" && <NumericQuestion item={item} answered={answered} onAnswer={answer} />}
           {!SUPPORTED_TYPES.has(item.type) && (
             <div className="coming-soon">
               <span className="coming-soon-badge">{pl.quiz.comingSoonTitle}</span>
@@ -161,6 +165,12 @@ export function Study({ loaded, mode, sectionId, itemIds, onRecorded, onRestart,
               <p className="feedback-title">
                 {answered === "good" ? pl.quiz.correct : answered === "almost" ? pl.study.rateAlmost : pl.quiz.wrong}
               </p>
+              {item.type === "numeric" && item.solution && (
+                <>
+                  <p className="feedback-label">{pl.quiz.solution}</p>
+                  <Markdown source={item.solution} packDir={dir} />
+                </>
+              )}
               {item.explain && (
                 <>
                   <p className="feedback-label">{pl.quiz.explanation}</p>

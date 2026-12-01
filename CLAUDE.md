@@ -52,3 +52,4 @@ docs/SPEC.md      specyfikacja
 - [x] M0 Fundament: szkielet Tauri, CI (workflow wydań jeszcze nieprzetestowany na GitHubie)
 - [x] M0 Fundament: schemat `schema/pack.schema.json` + `schema/symbols.json`, walidator, build_pack, paczka demo, konwerter aplikacji Kolos
 - [x] M1 Rdzeń: biblioteka, import z walidacją, ekran paczki, notatki, quiz mcq/order/open, fiszki, postęp w `progress.json`
+- [x] M2 Wzory i liczby: `formula` z równoważnością przez math.js, `numeric` z tolerancją i wykrywaniem przedrostka, kontrola wzorów przy imporcie
