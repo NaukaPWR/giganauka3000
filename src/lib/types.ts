@@ -357,7 +357,16 @@ export type AuthError =
   | { code: "cancelled" }
   | { code: "noPendingLogin" }
   | { code: "gitHub"; status: number; detail: string }
-  | { code: "keychain"; detail: string };
+  | { code: "keychain"; detail: string }
+  | { code: "notLoggedIn" }
+  | { code: "storage"; detail: string };
+
+export interface SocialSettings {
+  shareEnabled: boolean;
+  displayName: string | null;
+  githubLogin: string | null;
+  githubName: string | null;
+}
 
 export interface DayActivity {
   day: string;

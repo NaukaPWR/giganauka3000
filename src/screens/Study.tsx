@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AlertIcon, ArrowRightIcon, CheckIcon, CloseIcon, TildeIcon } from "../components/Icons";
 import { Markdown } from "../components/Markdown";
 import { FlashcardView } from "../components/questions/FlashcardView";
@@ -11,7 +11,7 @@ import { OpenQuestion } from "../components/questions/OpenQuestion";
 import { OrderQuestion } from "../components/questions/OrderQuestion";
 import { SketchQuestion } from "../components/questions/SketchQuestion";
 import { pl } from "../i18n/pl";
-import { packFileUrl, recordAnswer } from "../lib/api";
+import { packFileUrl, recordAnswer, socialNote } from "../lib/api";
 import { boxCounts, daysBetween, previewDue, reviewQueue } from "../lib/progress";
 import { shuffled } from "../lib/random";
 import { SUPPORTED_TYPES, type Item, type ItemState, type LoadedPack, type Outcome, type RecordResult } from "../lib/types";
@@ -133,6 +133,21 @@ export function Study({ loaded, mode, sectionId, itemIds, progress, today, onRec
       return true;
     }
   });
+
+  // One feed line per finished session (kept locally; shared only if the person opts in).
+  const notedRef = useRef(false);
+  useEffect(() => {
+    if (!finished || notedRef.current) return;
+    const rated = results.filter((r) => r.outcome !== "skipped");
+    if (!rated.length) return;
+    notedRef.current = true;
+    const scope = (sectionId && pack.sections.find((s) => s.id === sectionId)?.title) || pack.meta.title;
+    const good = rated.filter((r) => r.outcome === "good").length;
+    const almost = rated.filter((r) => r.outcome === "almost").length;
+    const pct = Math.round(((good + almost / 2) / rated.length) * 100);
+    const n = pl.friends.notes;
+    void socialNote(mode === "flashcards" ? n.flashcards(rated.length, scope) : mode === "review" ? n.review(rated.length, scope) : n.quiz(rated.length, scope, pct));
+  }, [finished, results, mode, sectionId, pack]);
 
   if (queue.length === 0) {
     return (

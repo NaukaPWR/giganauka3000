@@ -33,10 +33,23 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, AuthError> + 
     tauri::async_runtime::spawn_blocking(f).await.unwrap_or_else(|e| Err(AuthError::Network { detail: e.to_string() }))
 }
 
+/// Remembers who is signed in, so the summary preview works without asking GitHub.
+fn remember_user(state: &AppState, status: &SocialStatus) {
+    if let Some(u) = &status.user {
+        let _ = state.study.set_setting("github_login", Some(&u.login));
+        let _ = state.study.set_setting("github_name", u.name.as_deref());
+    } else if !status.logged_in {
+        let _ = state.study.set_setting("github_login", None);
+        let _ = state.study.set_setting("github_name", None);
+    }
+}
+
 #[tauri::command]
 async fn social_status(state: State<'_, AppState>) -> Result<SocialStatus, AuthError> {
     let social = state.social.clone();
-    blocking(move || social.status()).await
+    let status = blocking(move || social.status()).await?;
+    remember_user(&state, &status);
+    Ok(status)
 }
 
 /// Starts the device flow: returns the code to type on github.com/login/device.
@@ -50,7 +63,9 @@ async fn auth_start(state: State<'_, AppState>) -> Result<DeviceCode, AuthError>
 #[tauri::command]
 async fn auth_wait(state: State<'_, AppState>) -> Result<SocialStatus, AuthError> {
     let social = state.social.clone();
-    blocking(move || social.finish_login()).await
+    let status = blocking(move || social.finish_login()).await?;
+    remember_user(&state, &status);
+    Ok(status)
 }
 
 #[tauri::command]
@@ -62,7 +77,70 @@ async fn auth_cancel(state: State<'_, AppState>) -> Result<(), AuthError> {
 #[tauri::command]
 async fn auth_logout(state: State<'_, AppState>) -> Result<(), AuthError> {
     let social = state.social.clone();
-    blocking(move || social.logout()).await
+    blocking(move || social.logout()).await?;
+    state.study.set_setting("github_login", None)?;
+    state.study.set_setting("github_name", None)?;
+    Ok(())
+}
+
+// ------------------------------------------------------------------ friends: what would be shared
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SocialSettings {
+    /// "Pokazuj mój postęp znajomym"; off by default.
+    share_enabled: bool,
+    /// Own display name; None = GitHub name (or login).
+    display_name: Option<String>,
+    github_login: Option<String>,
+    github_name: Option<String>,
+}
+
+#[tauri::command]
+async fn social_settings(state: State<'_, AppState>) -> Result<SocialSettings, AuthError> {
+    let s = &state.study;
+    Ok(SocialSettings {
+        share_enabled: s.setting("share_enabled")?.as_deref() == Some("1"),
+        display_name: s.setting("display_name")?,
+        github_login: s.setting("github_login")?,
+        github_name: s.setting("github_name")?,
+    })
+}
+
+#[tauri::command]
+async fn social_set_sharing(state: State<'_, AppState>, on: bool) -> Result<(), AuthError> {
+    Ok(state.study.set_setting("share_enabled", on.then_some("1"))?)
+}
+
+#[tauri::command]
+async fn social_set_name(state: State<'_, AppState>, name: String) -> Result<(), AuthError> {
+    let clean: String = name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(40).collect();
+    Ok(state.study.set_setting("display_name", (!clean.is_empty()).then_some(clean.as_str()))?)
+}
+
+/// Exactly the summary that sharing would send (nothing is sent here).
+#[tauri::command]
+async fn social_preview(state: State<'_, AppState>) -> Result<social::summary::Summary, AuthError> {
+    let study = &state.study;
+    let login = study.setting("github_login")?.ok_or(AuthError::NotLoggedIn)?;
+    let name = study.setting("display_name")?.or(study.setting("github_name")?).unwrap_or_else(|| login.clone());
+    let packs: Vec<social::summary::PackInfo> = state
+        .packs
+        .list()?
+        .into_iter()
+        .map(|p| social::summary::PackInfo { id: p.id, version: p.version, item_ids: p.items.into_iter().map(|i| i.id).collect() })
+        .collect();
+    let snap = study.social_snapshot(Local::now().date_naive())?;
+    Ok(social::summary::build(&snap, &packs, &login, &name, social::now_ms()))
+}
+
+/// Adds a short activity line (written by the app from pl.ts) for the friends feed.
+#[tauri::command]
+async fn social_note(state: State<'_, AppState>, text: String) -> Result<(), AuthError> {
+    if let Some(t) = social::summary::clean_note(&text) {
+        state.study.add_recent(social::now_ms(), &t)?;
+    }
+    Ok(())
 }
 
 fn today() -> String {
@@ -332,7 +410,12 @@ pub fn run() {
             auth_start,
             auth_wait,
             auth_cancel,
-            auth_logout
+            auth_logout,
+            social_settings,
+            social_set_sharing,
+            social_set_name,
+            social_preview,
+            social_note
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

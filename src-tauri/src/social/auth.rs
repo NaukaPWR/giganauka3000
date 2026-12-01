@@ -42,6 +42,16 @@ pub enum AuthError {
     GitHub { status: u16, detail: String },
     /// The system keychain refused to store or read the token.
     Keychain { detail: String },
+    /// Needs a signed-in GitHub account.
+    NotLoggedIn,
+    /// Local database or pack files could not be read.
+    Storage { detail: String },
+}
+
+impl From<crate::packs::PackError> for AuthError {
+    fn from(e: crate::packs::PackError) -> Self {
+        AuthError::Storage { detail: format!("{e:?}") }
+    }
 }
 
 fn network(e: impl std::fmt::Display) -> AuthError {

@@ -3,6 +3,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type {
   DayActivity,
   DeviceCode,
+  SocialSettings,
   SocialStatus,
   DraftSummary,
   Issue,
@@ -39,6 +40,13 @@ export const authStart = () => invoke<DeviceCode>("auth_start");
 export const authWait = () => invoke<SocialStatus>("auth_wait");
 export const authCancel = () => invoke<void>("auth_cancel");
 export const authLogout = () => invoke<void>("auth_logout");
+export const socialSettings = () => invoke<SocialSettings>("social_settings");
+export const socialSetSharing = (on: boolean) => invoke<void>("social_set_sharing", { on });
+export const socialSetName = (name: string) => invoke<void>("social_set_name", { name });
+/** Exactly what sharing would send (nothing is sent). */
+export const socialPreview = () => invoke<unknown>("social_preview");
+/** Short activity line for the friends feed (kept locally until shared). */
+export const socialNote = (text: string) => invoke<void>("social_note", { text }).catch(() => {});
 
 // Pack editor (drafts)
 export const listDrafts = () => invoke<DraftSummary[]>("list_drafts");

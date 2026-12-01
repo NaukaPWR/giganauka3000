@@ -11,7 +11,7 @@ import { OpenQuestion } from "../components/questions/OpenQuestion";
 import { OrderQuestion } from "../components/questions/OrderQuestion";
 import { SketchQuestion } from "../components/questions/SketchQuestion";
 import { pl } from "../i18n/pl";
-import { finishExam, packFileUrl, startExam } from "../lib/api";
+import { finishExam, packFileUrl, socialNote, startExam } from "../lib/api";
 import { badgeTitle } from "../lib/badges";
 import { formatDuration } from "../lib/exam";
 import type { ExamPlan, ExamResponse, ExamResult, Item, LoadedPack, OpenItem, Outcome, SketchItem } from "../lib/types";
@@ -89,6 +89,7 @@ export function Exam({ loaded, onFinished, onRetryWrong, onAgain, onBack }: Prop
           setResult(r);
           setPhase("result");
           onFinished(pack.meta.id, r);
+          void socialNote(pl.friends.notes.exam(pack.meta.title, r.exam.grade, r.exam.percent));
         })
         .catch((e) => {
           console.error("finish_exam failed", e);

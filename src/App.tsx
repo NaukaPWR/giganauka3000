@@ -5,7 +5,7 @@ import { ErrorBox } from "./components/ErrorBox";
 import { TopBar } from "./components/TopBar";
 import { pl } from "./i18n/pl";
 import { Toasts, type Toast } from "./components/Toasts";
-import { getPack, importPack, listPacks, loadStudyState } from "./lib/api";
+import { getPack, importPack, listPacks, loadStudyState, socialNote } from "./lib/api";
 import { badgeTitle } from "./lib/badges";
 import { describeError, type ErrorView } from "./lib/errors";
 import type { ExamResult, LoadedPack, PackSummary, RecordResult, StudyState } from "./lib/types";
@@ -149,8 +149,14 @@ function App() {
         : prev,
     );
     const fresh: Toast[] = [];
-    if (r.levelUp) fresh.push({ id: `level-${r.stats.level.level}`, kind: "level", text: pl.toast.levelUp(r.stats.level.level) });
-    for (const b of r.newBadges) fresh.push({ id: `badge-${b.id}`, kind: "badge", text: pl.toast.badge(badgeTitle(b.id)) });
+    if (r.levelUp) {
+      fresh.push({ id: `level-${r.stats.level.level}`, kind: "level", text: pl.toast.levelUp(r.stats.level.level) });
+      void socialNote(pl.friends.notes.level(r.stats.level.level));
+    }
+    for (const b of r.newBadges) {
+      fresh.push({ id: `badge-${b.id}`, kind: "badge", text: pl.toast.badge(badgeTitle(b.id)) });
+      void socialNote(pl.friends.notes.badge(badgeTitle(b.id)));
+    }
     if (fresh.length) setToasts((prev) => [...prev, ...fresh]);
   }, []);
 
@@ -165,8 +171,14 @@ function App() {
         : prev,
     );
     const fresh: Toast[] = [];
-    if (r.levelUp) fresh.push({ id: `level-${r.stats.level.level}`, kind: "level", text: pl.toast.levelUp(r.stats.level.level) });
-    for (const b of r.newBadges) fresh.push({ id: `badge-${b.id}`, kind: "badge", text: pl.toast.badge(badgeTitle(b.id)) });
+    if (r.levelUp) {
+      fresh.push({ id: `level-${r.stats.level.level}`, kind: "level", text: pl.toast.levelUp(r.stats.level.level) });
+      void socialNote(pl.friends.notes.level(r.stats.level.level));
+    }
+    for (const b of r.newBadges) {
+      fresh.push({ id: `badge-${b.id}`, kind: "badge", text: pl.toast.badge(badgeTitle(b.id)) });
+      void socialNote(pl.friends.notes.badge(badgeTitle(b.id)));
+    }
     if (fresh.length) setToasts((prev) => [...prev, ...fresh]);
   }, []);
 

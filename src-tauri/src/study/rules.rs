@@ -150,6 +150,11 @@ pub fn streak(days: &BTreeSet<NaiveDate>, today: NaiveDate) -> u32 {
     count
 }
 
+/// Longest streak ever, with the same forgiven-day rule as [`streak`].
+pub fn best_streak(days: &BTreeSet<NaiveDate>) -> u32 {
+    days.iter().map(|&end| streak(days, end)).max().unwrap_or(0)
+}
+
 // ------------------------------------------------------------------ study time
 
 /// Time credited for an answer with no recent predecessor, and the longest gap that still
@@ -244,6 +249,16 @@ mod tests {
         assert_eq!(streak(&set(&["2026-11-27", "2026-11-28", "2026-11-30", "2026-12-02", "2026-12-03"]), today), 5);
         // Long ago only.
         assert_eq!(streak(&set(&["2026-11-01"]), today), 0);
+    }
+
+    #[test]
+    fn best_streak_looks_at_the_whole_history() {
+        let set = |days: &[&str]| days.iter().map(|s| d(s)).collect::<BTreeSet<_>>();
+        assert_eq!(best_streak(&set(&[])), 0);
+        // 4 days in November (one forgiven gap), then a break, then 2 days.
+        let days = set(&["2026-11-02", "2026-11-03", "2026-11-05", "2026-11-06", "2026-11-20", "2026-11-21"]);
+        assert_eq!(best_streak(&days), 4);
+        assert_eq!(streak(&days, d("2026-11-21")), 2);
     }
 
     #[test]

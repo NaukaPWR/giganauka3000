@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { pl } from "../i18n/pl";
 import { authCancel, authLogout, authStart, authWait, socialStatus } from "../lib/api";
 import type { AuthError, DeviceCode, SocialStatus } from "../lib/types";
+import { SharingPanel } from "./SharingPanel";
 
 const t = pl.friends;
 
@@ -147,6 +148,8 @@ export function FriendsScreen() {
           <p className="field-hint">{t.logoutHint}</p>
         </section>
       )}
+
+      {phase.kind === "ready" && status?.loggedIn && <SharingPanel />}
     </main>
   );
 }

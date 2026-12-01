@@ -119,6 +119,29 @@ pub struct ExamResult {
     pub new_badges: Vec<Badge>,
 }
 
+/// Everything the friends summary needs from the local database (SPEC §5a).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SocialSnapshot {
+    pub xp_total: u64,
+    pub level: u32,
+    /// XP since Monday (local time).
+    pub week_xp: u64,
+    pub week_start: NaiveDate,
+    pub streak: u32,
+    pub best_streak: u32,
+    /// Earned badge ids (`streak7`, `section:<pack>/<section>`, …).
+    pub badges: Vec<String>,
+    /// pack id → item id → Leitner box
+    pub boxes: BTreeMap<String, BTreeMap<String, u8>>,
+    /// pack id → last day with an answer (YYYY-MM-DD)
+    pub last_studied: BTreeMap<String, String>,
+    /// Newest first: (unix ms, text)
+    pub recent: Vec<(i64, String)>,
+}
+
+/// How many recent-activity notes are kept locally (the summary shares at most 5).
+const RECENT_KEEP: i64 = 20;
+
 /// What the store needs to know about the answered question (taken from the pack, not the UI).
 pub struct AnsweredItem<'a> {
     pub pack_id: &'a str,
@@ -267,6 +290,69 @@ impl StudyStore {
         })
     }
 
+    pub fn social_snapshot(&self, today: NaiveDate) -> Result<SocialSnapshot, PackError> {
+        let conn = self.conn();
+        let st = stats(&conn, today)?;
+        let week_start = today - chrono::Days::new(u64::from(chrono::Datelike::weekday(&today).num_days_from_monday()));
+        let week_xp: i64 = conn.query_row("SELECT COALESCE(SUM(xp), 0) FROM answers WHERE day >= ?1", params![fmt_day(week_start)], |r| r.get(0))?;
+        let mut stmt = conn.prepare("SELECT DISTINCT day FROM answers")?;
+        let days: BTreeSet<NaiveDate> = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .filter_map(|d| d.ok().and_then(|d| parse_day(&d)))
+            .collect();
+        let mut boxes: BTreeMap<String, BTreeMap<String, u8>> = BTreeMap::new();
+        let mut stmt = conn.prepare("SELECT pack_id, item_id, box FROM items")?;
+        for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, u8>(2)?)))? {
+            let (pack, item, b) = row?;
+            boxes.entry(pack).or_default().insert(item, b);
+        }
+        let mut stmt = conn.prepare("SELECT pack_id, MAX(day) FROM answers GROUP BY pack_id")?;
+        let last_studied = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
+        let mut stmt = conn.prepare("SELECT at, text FROM social_recent ORDER BY at DESC, id DESC LIMIT 5")?;
+        let recent = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<Vec<_>, _>>()?;
+        Ok(SocialSnapshot {
+            xp_total: st.xp,
+            level: st.level.level,
+            week_xp: u64::try_from(week_xp).unwrap_or(0),
+            week_start,
+            streak: st.streak,
+            best_streak: rules::best_streak(&days).max(st.streak),
+            badges: badges(&conn)?.into_iter().map(|b| b.id).collect(),
+            boxes,
+            last_studied,
+            recent,
+        })
+    }
+
+    /// Remembers a short activity note for the friends feed (kept locally, last 20).
+    pub fn add_recent(&self, at_ms: i64, text: &str) -> Result<(), PackError> {
+        let conn = self.conn();
+        conn.execute("INSERT INTO social_recent (at, text) VALUES (?1, ?2)", params![at_ms, text])?;
+        conn.execute(
+            "DELETE FROM social_recent WHERE id NOT IN (SELECT id FROM social_recent ORDER BY at DESC, id DESC LIMIT ?1)",
+            params![RECENT_KEEP],
+        )?;
+        Ok(())
+    }
+
+    /// Small local settings (sharing switch, display name, cached GitHub login).
+    pub fn setting(&self, key: &str) -> Result<Option<String>, PackError> {
+        let conn = self.conn();
+        Ok(conn.query_row("SELECT value FROM meta WHERE key = ?1", params![format!("setting.{key}")], |r| r.get(0)).optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: Option<&str>) -> Result<(), PackError> {
+        let conn = self.conn();
+        let k = format!("setting.{key}");
+        match value {
+            Some(v) => conn.execute("INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value", params![k, v])?,
+            None => conn.execute("DELETE FROM meta WHERE key = ?1", params![k])?,
+        };
+        Ok(())
+    }
+
     /// Recent exams, newest first; all packs when `pack_id` is None.
     pub fn exams(&self, pack_id: Option<&str>, limit: u32) -> Result<Vec<ExamRecord>, PackError> {
         let conn = self.conn();
@@ -379,6 +465,7 @@ fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
          );
          CREATE INDEX IF NOT EXISTS answers_day ON answers (day);
          CREATE TABLE IF NOT EXISTS badges (id TEXT PRIMARY KEY, earned_at INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS social_recent (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, text TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS exams (
            id INTEGER PRIMARY KEY,
            pack_id TEXT NOT NULL,
@@ -627,6 +714,31 @@ mod tests {
         assert_eq!(history.iter().map(|e| e.grade.as_str()).collect::<Vec<_>>(), vec!["5.5", "2.0"]);
         assert!(store.exams(Some("other"), 10).unwrap().is_empty());
         assert_eq!(store.exams(None, 1).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn snapshot_counts_this_week_and_keeps_recent_notes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = StudyStore::open(&tmp.path().join("study.db"), None).unwrap();
+        let none: Vec<String> = Vec::new();
+        // Sunday 29.11 (last week) and Tuesday 1.12 (this week, Monday = 30.11).
+        store.record(&item("q1", "mcq", &none), Outcome::Good, 0, 1, d("2026-11-29")).unwrap();
+        store.record(&item("q2", "mcq", &none), Outcome::Good, 0, 2, d("2026-12-01")).unwrap();
+        for i in 0..7 {
+            store.add_recent(10 + i, &format!("wpis {i}")).unwrap();
+        }
+        store.set_setting("share", Some("1")).unwrap();
+        let s = store.social_snapshot(d("2026-12-01")).unwrap();
+        assert_eq!((s.xp_total, s.week_xp, s.week_start), (20, 10, d("2026-11-30")));
+        // 29.11 → (30.11 forgiven) → 1.12
+        assert_eq!((s.streak, s.best_streak), (2, 2));
+        assert_eq!(s.boxes["p"]["q1"], 2);
+        assert_eq!(s.last_studied["p"], "2026-12-01");
+        assert_eq!(s.recent.len(), 5);
+        assert_eq!(s.recent[0].1, "wpis 6");
+        assert_eq!(store.setting("share").unwrap().as_deref(), Some("1"));
+        store.set_setting("share", None).unwrap();
+        assert_eq!(store.setting("share").unwrap(), None);
     }
 
     #[test]

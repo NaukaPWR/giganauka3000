@@ -3343,3 +3343,28 @@ textarea.input {
   font-size: 22px;
   font-weight: 600;
 }
+
+.share-toggle {
+  font-size: 17px;
+}
+
+.share-name-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.share-name-row .input {
+  max-width: 320px;
+}
+
+.json-preview {
+  max-height: 420px;
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font: 13px/1.5 var(--font-mono);
+  white-space: pre;
+}

@@ -1,6 +1,7 @@
 //! Friends: sign-in with GitHub and (later steps) shared progress summaries.
 pub mod auth;
 pub mod config;
+pub mod summary;
 
 use auth::{Access, AuthError, DeviceCode, Endpoints, GitHubUser, KeyringStore, TokenStore};
 use serde::Serialize;
