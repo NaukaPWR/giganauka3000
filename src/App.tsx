@@ -8,7 +8,8 @@ import { Toasts, type Toast } from "./components/Toasts";
 import { getPack, importPack, listPacks, loadStudyState } from "./lib/api";
 import { badgeTitle } from "./lib/badges";
 import { describeError, type ErrorView } from "./lib/errors";
-import type { LoadedPack, PackSummary, RecordResult, StudyState } from "./lib/types";
+import type { ExamResult, LoadedPack, PackSummary, RecordResult, StudyState } from "./lib/types";
+import { Exam } from "./screens/Exam";
 import { Library, type ImportState } from "./screens/Library";
 import { Notes } from "./screens/Notes";
 import { PackView, type StudyMode } from "./screens/PackView";
@@ -21,6 +22,7 @@ export type Route =
   | { name: "stats" }
   | { name: "pack"; packId: string }
   | { name: "notes"; packId: string; sectionId: string }
+  | { name: "exam"; packId: string; session: number }
   | { name: "study"; packId: string; mode: StudyMode; sectionId?: string; itemIds?: string[]; session: number };
 
 const IDLE_IMPORT: ImportState = { busy: false, error: null, lastImported: null };
@@ -146,6 +148,22 @@ function App() {
     if (fresh.length) setToasts((prev) => [...prev, ...fresh]);
   }, []);
 
+  const onExamFinished = useCallback((packId: string, r: ExamResult) => {
+    setStudy((prev) =>
+      prev
+        ? {
+            items: { ...prev.items, [packId]: { ...prev.items[packId], ...r.items } },
+            stats: r.stats,
+            badges: [...prev.badges, ...r.newBadges],
+          }
+        : prev,
+    );
+    const fresh: Toast[] = [];
+    if (r.levelUp) fresh.push({ id: `level-${r.stats.level.level}`, kind: "level", text: pl.toast.levelUp(r.stats.level.level) });
+    for (const b of r.newBadges) fresh.push({ id: `badge-${b.id}`, kind: "badge", text: pl.toast.badge(badgeTitle(b.id)) });
+    if (fresh.length) setToasts((prev) => [...prev, ...fresh]);
+  }, []);
+
   const progress = study?.items ?? {};
   const today = study?.stats.today ?? new Date().toISOString().slice(0, 10);
   const startStudy = (packId: string, mode: StudyMode, sectionId?: string) =>
@@ -191,6 +209,18 @@ function App() {
             today={today}
             onNotes={(sectionId) => setRoute({ name: "notes", packId: route.packId, sectionId })}
             onStudy={(mode, sectionId) => startStudy(route.packId, mode, sectionId)}
+            onExam={() => setRoute({ name: "exam", packId: route.packId, session: Date.now() })}
+          />
+        );
+      } else if (route.name === "exam") {
+        screen = (
+          <Exam
+            key={route.session}
+            loaded={current}
+            onFinished={onExamFinished}
+            onRetryWrong={(itemIds) => setRoute({ name: "study", packId: route.packId, mode: "quiz", itemIds, session: Date.now() })}
+            onAgain={() => setRoute({ name: "exam", packId: route.packId, session: Date.now() })}
+            onBack={() => setRoute({ name: "pack", packId: route.packId })}
           />
         );
       } else if (route.name === "notes") {
@@ -232,7 +262,7 @@ function App() {
   return (
     <div className="app">
       {/* Study screens have their own header (close button + progress), as in the mockups. */}
-      {route.name !== "study" && (
+      {route.name !== "study" && route.name !== "exam" && (
         <TopBar
           stats={study?.stats ?? null}
           nav={backTarget ? undefined : route.name === "stats" ? "stats" : "library"}

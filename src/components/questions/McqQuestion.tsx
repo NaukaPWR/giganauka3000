@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { pl } from "../../i18n/pl";
 import { gradeMcq } from "../../lib/grading";
 import { shuffled } from "../../lib/random";
-import type { McqItem, Outcome } from "../../lib/types";
+import type { ExamResponse, McqItem, Outcome } from "../../lib/types";
 import { isInteractive, isTyping, useKeys } from "../../lib/useKeys";
 import { Markdown } from "../Markdown";
 
@@ -10,10 +10,13 @@ interface Props {
   item: McqItem;
   packDir: string;
   answered: Outcome | null;
-  onAnswer: (o: Outcome) => void;
+  /** `response` describes what was answered (used for the exam review). */
+  onAnswer: (o: Outcome, response: ExamResponse) => void;
+  /** Label of the submit button (default "Sprawdź"). */
+  submitLabel?: string;
 }
 
-export function McqQuestion({ item, packDir, answered, onAnswer }: Props) {
+export function McqQuestion({ item, packDir, answered, onAnswer, submitLabel }: Props) {
   const order = useMemo(() => {
     const idx = item.options.map((_, i) => i);
     return item.shuffle ? shuffled(idx) : idx;
@@ -34,7 +37,7 @@ export function McqQuestion({ item, packDir, answered, onAnswer }: Props) {
 
   function check() {
     if (answered || selected.size === 0) return;
-    onAnswer(gradeMcq(selected, item.correct) ? "good" : "bad");
+    onAnswer(gradeMcq(selected, item.correct) ? "good" : "bad", { type: "mcq", selected: [...selected].sort((a, b) => a - b) });
   }
 
   useKeys((e) => {
@@ -79,7 +82,7 @@ export function McqQuestion({ item, packDir, answered, onAnswer }: Props) {
       {!answered && (
         <div className="study-actions">
           <button type="button" className="btn btn-primary" onClick={check} disabled={selected.size === 0}>
-            {pl.quiz.check}
+            {submitLabel ?? pl.quiz.check}
           </button>
         </div>
       )}

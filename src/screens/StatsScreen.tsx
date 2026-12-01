@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { BadgeGrid } from "../components/BadgeGrid";
 import { FlameIcon } from "../components/Icons";
 import { pl } from "../i18n/pl";
-import { getActivity } from "../lib/api";
+import { getActivity, listExams } from "../lib/api";
+import { relativeDay } from "../lib/exam";
 import { boxCounts, dueSummary, mastery } from "../lib/progress";
-import type { DayActivity, PackSummary, StudyState } from "../lib/types";
+import type { DayActivity, ExamRecord, PackSummary, StudyState } from "../lib/types";
 
 interface Props {
   packs: PackSummary[];
@@ -20,6 +21,7 @@ function shortDate(day: string): string {
 export function StatsScreen({ packs, study }: Props) {
   const [activity, setActivity] = useState<DayActivity[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [exams, setExams] = useState<ExamRecord[]>([]);
   const answersKey = study?.stats.xp ?? 0;
 
   useEffect(() => {
@@ -29,6 +31,9 @@ export function StatsScreen({ packs, study }: Props) {
         console.error("get_activity failed", e);
         setFailed(true);
       });
+    listExams(null, 10)
+      .then(setExams)
+      .catch((e) => console.error("list_exams failed", e));
   }, [answersKey]);
 
   if (!study) return <p className="loading">{pl.common.loading}</p>;
@@ -144,6 +149,24 @@ export function StatsScreen({ packs, study }: Props) {
                 </li>
               );
             })}
+          </ul>
+        )}
+      </section>
+
+      <section className="block">
+        <h2 className="display-lg">{pl.exam.historyTitle}</h2>
+        {exams.length === 0 ? (
+          <p className="muted">{pl.exam.historyEmpty}</p>
+        ) : (
+          <ul className="exam-history">
+            {exams.map((e) => (
+              <li key={e.id} className="exam-history-row">
+                <span className={e.passed ? "exam-history-grade passed" : "exam-history-grade"}>{e.grade}</span>
+                <span className="exam-history-pack">{packs.find((p) => p.id === e.packId)?.title ?? e.packId}</span>
+                <span className="muted">{e.percent}%</span>
+                <span className="muted">{relativeDay(e.finishedAt)}</span>
+              </li>
+            ))}
           </ul>
         )}
       </section>

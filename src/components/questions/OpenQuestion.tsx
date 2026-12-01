@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { pl } from "../../i18n/pl";
 import { keyPointFound } from "../../lib/grading";
-import type { OpenItem, Outcome } from "../../lib/types";
+import type { ExamResponse, OpenItem, Outcome } from "../../lib/types";
 import { Markdown } from "../Markdown";
 import { RateButtons } from "./RateButtons";
 
@@ -9,15 +9,25 @@ interface Props {
   item: OpenItem;
   packDir: string;
   answered: Outcome | null;
-  onAnswer: (o: Outcome) => void;
+  /** `response` describes what was answered (used for the exam review). */
+  onAnswer: (o: Outcome, response: ExamResponse) => void;
+  /**
+   * study: write, reveal the model, rate yourself (default);
+   * write: exam, only write and submit (onWrite), no model answer;
+   * grade: after an exam, the written answer next to the model, then rate.
+   */
+  mode?: "study" | "write" | "grade";
+  initialText?: string;
+  onWrite?: (text: string) => void;
+  submitLabel?: string;
 }
 
-export function OpenQuestion({ item, packDir, answered, onAnswer }: Props) {
-  const [text, setText] = useState("");
-  const [revealed, setRevealed] = useState(false);
+export function OpenQuestion({ item, packDir, answered, onAnswer, mode = "study", initialText = "", onWrite, submitLabel }: Props) {
   const keyPoints = item.keywords ?? [];
-  const [auto, setAuto] = useState<boolean[]>([]);
-  const [checked, setChecked] = useState<boolean[]>([]);
+  const [text, setText] = useState(initialText);
+  const [revealed, setRevealed] = useState(mode === "grade");
+  const [auto, setAuto] = useState<boolean[]>(() => (mode === "grade" ? keyPoints.map((k) => keyPointFound(k, initialText)) : []));
+  const [checked, setChecked] = useState<boolean[]>(auto);
 
   function reveal() {
     const found = keyPoints.map((k) => keyPointFound(k, text));
@@ -38,9 +48,15 @@ export function OpenQuestion({ item, packDir, answered, onAnswer }: Props) {
         onChange={(e) => setText(e.target.value)}
         placeholder={pl.quiz.openPlaceholder}
         readOnly={revealed}
-        autoFocus
+        autoFocus={mode !== "grade"}
       />
-      {!revealed ? (
+      {mode === "write" ? (
+        <div className="study-actions">
+          <button type="button" className="btn btn-primary" onClick={() => onWrite?.(text)}>
+            {submitLabel ?? pl.quiz.check}
+          </button>
+        </div>
+      ) : !revealed ? (
         <div className="study-actions">
           <button type="button" className="btn btn-primary" onClick={reveal}>
             {pl.quiz.showModel}
@@ -78,7 +94,7 @@ export function OpenQuestion({ item, packDir, answered, onAnswer }: Props) {
               </p>
             </div>
           )}
-          {!answered && <RateButtons onRate={onAnswer} />}
+          {!answered && <RateButtons onRate={(o) => onAnswer(o, { type: "open", text, checked })} />}
         </>
       )}
     </>

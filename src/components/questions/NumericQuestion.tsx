@@ -1,20 +1,23 @@
 import { useMemo, useRef, useState } from "react";
 import { pl } from "../../i18n/pl";
 import { formatNumber, gradeNumeric, readNumber, type MathError, type NumericResult } from "../../lib/mathcheck";
-import type { NumericItem, Outcome } from "../../lib/types";
+import type { ExamResponse, NumericItem, Outcome } from "../../lib/types";
 import { mathErrorMessage } from "./mathMessages";
 
 interface Props {
   item: NumericItem;
   answered: Outcome | null;
-  onAnswer: (o: Outcome) => void;
+  /** `response` describes what was answered (used for the exam review). */
+  onAnswer: (o: Outcome, response: ExamResponse) => void;
+  /** Label of the submit button (default "Sprawdź"). */
+  submitLabel?: string;
 }
 
 function percent(x: number): string {
   return `${formatNumber(Math.round(x * 1000) / 10)}%`;
 }
 
-export function NumericQuestion({ item, answered, onAnswer }: Props) {
+export function NumericQuestion({ item, answered, onAnswer, submitLabel }: Props) {
   const [text, setText] = useState("");
   const [error, setError] = useState<MathError | null>(null);
   const [result, setResult] = useState<{ value: number; grade: NumericResult } | null>(null);
@@ -35,7 +38,7 @@ export function NumericQuestion({ item, answered, onAnswer }: Props) {
     const grade = gradeNumeric(r.value, item);
     setResult({ value: r.value, grade });
     inputRef.current?.blur();
-    onAnswer(grade.outcome);
+    onAnswer(grade.outcome, { type: "numeric", text, value: r.value });
   }
 
   const unit = item.unit ? ` ${item.unit}` : "";
@@ -82,7 +85,7 @@ export function NumericQuestion({ item, answered, onAnswer }: Props) {
       {!answered && (
         <div className="study-actions">
           <button type="button" className="btn btn-primary" onClick={check} disabled={!text.trim()}>
-            {pl.quiz.check}
+            {submitLabel ?? pl.quiz.check}
           </button>
         </div>
       )}

@@ -28,6 +28,10 @@ export function issueMessage(issue: Issue): string {
       return t.issue.formulaChars(issue.at, d);
     case "formulaSymbols":
       return t.issue.formulaSymbols(issue.at, d);
+    case "gradingStart":
+      return t.issue.gradingStart(issue.at);
+    case "gradingOrder":
+      return t.issue.gradingOrder(issue.at, d);
   }
 }
 

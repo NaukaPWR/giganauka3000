@@ -18,7 +18,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useState } from "react";
 import { pl } from "../../i18n/pl";
 import { gradeOrder, shuffleSteps } from "../../lib/grading";
-import type { OrderItem, Outcome } from "../../lib/types";
+import type { ExamResponse, OrderItem, Outcome } from "../../lib/types";
 import { isInteractive, useKeys } from "../../lib/useKeys";
 import { Markdown } from "../Markdown";
 
@@ -26,7 +26,10 @@ interface Props {
   item: OrderItem;
   packDir: string;
   answered: Outcome | null;
-  onAnswer: (o: Outcome) => void;
+  /** `response` describes what was answered (used for the exam review). */
+  onAnswer: (o: Outcome, response: ExamResponse) => void;
+  /** Label of the submit button (default "Sprawdź"). */
+  submitLabel?: string;
 }
 
 interface RowProps {
@@ -74,7 +77,7 @@ function StepRow({ id, position, total, text, packDir, state, locked, onMove }: 
   );
 }
 
-export function OrderQuestion({ item, packDir, answered, onAnswer }: Props) {
+export function OrderQuestion({ item, packDir, answered, onAnswer, submitLabel }: Props) {
   // Arrangement holds indices into item.steps; ids are stable per step, even for identical texts.
   const [arrangement, setArrangement] = useState<number[]>(() => shuffleSteps(item.steps));
   const sensors = useSensors(
@@ -96,7 +99,8 @@ export function OrderQuestion({ item, packDir, answered, onAnswer }: Props) {
 
   function check() {
     if (answered) return;
-    onAnswer(gradeOrder(arrangement.map((i) => item.steps[i]), item.steps).every(Boolean) ? "good" : "bad");
+    const arranged = arrangement.map((i) => item.steps[i]);
+    onAnswer(gradeOrder(arranged, item.steps).every(Boolean) ? "good" : "bad", { type: "order", arranged });
   }
 
   useKeys((e) => {
@@ -143,7 +147,7 @@ export function OrderQuestion({ item, packDir, answered, onAnswer }: Props) {
       {!answered && (
         <div className="study-actions">
           <button type="button" className="btn btn-primary" onClick={check}>
-            {pl.quiz.check}
+            {submitLabel ?? pl.quiz.check}
           </button>
         </div>
       )}

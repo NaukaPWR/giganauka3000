@@ -5,8 +5,11 @@ mod validate;
 use chrono::Local;
 use packs::{LoadedPack, PackError, PackStore, PackSummary};
 use std::path::PathBuf;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use study::exam::{self, Threshold};
 use study::rules::Outcome;
-use study::{AnsweredItem, DayActivity, RecordResult, StudyState, StudyStore};
+use study::{AnsweredItem, DayActivity, ExamRecord, ExamResult, RecordResult, StudyState, StudyStore};
 use tauri::{Manager, State};
 
 struct AppState {
@@ -34,8 +37,46 @@ async fn load_study_state(state: State<'_, AppState>) -> Result<StudyState, Pack
     state.study.state(Local::now().date_naive())
 }
 
-/// Records an answer. Type, difficulty and section come from the installed pack, not the UI.
-/// `combo` is the number of correct answers in a row right before this one (session bonus).
+/// Facts about a question taken from the installed pack (never from the UI).
+struct ItemFacts {
+    id: String,
+    item_type: String,
+    difficulty: Option<u8>,
+    section: String,
+    section_items: Vec<String>,
+}
+
+impl ItemFacts {
+    fn answered<'a>(&'a self, pack_id: &'a str) -> AnsweredItem<'a> {
+        AnsweredItem {
+            pack_id,
+            item_id: &self.id,
+            item_type: &self.item_type,
+            difficulty: self.difficulty,
+            section_id: &self.section,
+            section_items: &self.section_items,
+        }
+    }
+}
+
+fn item_facts(pack: &Value, item_id: &str) -> Result<ItemFacts, PackError> {
+    let items = pack["items"].as_array().ok_or(PackError::NotFound)?;
+    let item = items.iter().find(|i| i["id"] == item_id).ok_or(PackError::NotFound)?;
+    let section = item["section"].as_str().unwrap_or_default().to_string();
+    Ok(ItemFacts {
+        id: item_id.to_string(),
+        item_type: item["type"].as_str().unwrap_or_default().to_string(),
+        difficulty: item["difficulty"].as_u64().and_then(|d| u8::try_from(d).ok()),
+        section_items: items
+            .iter()
+            .filter(|i| i["section"] == section.as_str())
+            .filter_map(|i| i["id"].as_str().map(String::from))
+            .collect(),
+        section,
+    })
+}
+
+/// Records an answer. `combo` is the number of correct answers in a row right before this one.
 #[tauri::command]
 async fn record_answer(
     state: State<'_, AppState>,
@@ -45,29 +86,73 @@ async fn record_answer(
     combo: u32,
 ) -> Result<RecordResult, PackError> {
     let loaded = state.packs.load(&pack_id)?;
-    let items = loaded.pack["items"].as_array().ok_or(PackError::NotFound)?;
-    let item = items.iter().find(|i| i["id"] == item_id.as_str()).ok_or(PackError::NotFound)?;
-    let section_id = item["section"].as_str().unwrap_or_default();
-    let section_items: Vec<String> = items
-        .iter()
-        .filter(|i| i["section"] == section_id)
-        .filter_map(|i| i["id"].as_str().map(String::from))
-        .collect();
+    let facts = item_facts(&loaded.pack, &item_id)?;
     let now = Local::now();
-    state.study.record(
-        &AnsweredItem {
-            pack_id: &pack_id,
-            item_id: &item_id,
-            item_type: item["type"].as_str().unwrap_or_default(),
-            difficulty: item["difficulty"].as_u64().and_then(|d| u8::try_from(d).ok()),
-            section_id,
-            section_items: &section_items,
-        },
-        outcome,
-        combo,
-        now.timestamp_millis(),
-        now.date_naive(),
-    )
+    state.study.record(&facts.answered(&pack_id), outcome, combo, now.timestamp_millis(), now.date_naive())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExamPlan {
+    item_ids: Vec<String>,
+    time_minutes: u32,
+    grading: Vec<Threshold>,
+    /// How many questions could appear at all.
+    eligible: usize,
+    /// The pack defines its own exam settings (otherwise defaults are used).
+    from_pack: bool,
+}
+
+/// Draws a new exam from the pack's `exam` settings.
+#[tauri::command]
+async fn start_exam(state: State<'_, AppState>, pack_id: String) -> Result<ExamPlan, PackError> {
+    let loaded = state.packs.load(&pack_id)?;
+    let cfg = exam::config(&loaded.pack);
+    let eligible = exam::eligible(&loaded.pack, &cfg);
+    let seed = Local::now().timestamp_nanos_opt().unwrap_or_default() as u64;
+    let item_ids = exam::draw(&eligible, &cfg, &mut exam::Rng::new(seed));
+    Ok(ExamPlan {
+        time_minutes: exam::time_minutes(&cfg, item_ids.len()),
+        item_ids,
+        grading: cfg.grading,
+        eligible: eligible.len(),
+        from_pack: cfg.from_pack,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExamAnswer {
+    item_id: String,
+    /// None: not answered (0 points, Leitner state unchanged).
+    outcome: Option<Outcome>,
+}
+
+/// Stores a finished exam; percent and grade are computed here from the pack's grading scale.
+#[tauri::command]
+async fn finish_exam(
+    state: State<'_, AppState>,
+    pack_id: String,
+    answers: Vec<ExamAnswer>,
+    duration_secs: u32,
+) -> Result<ExamResult, PackError> {
+    let loaded = state.packs.load(&pack_id)?;
+    let cfg = exam::config(&loaded.pack);
+    let mut seen = std::collections::HashSet::new();
+    let mut facts = Vec::new();
+    for a in &answers {
+        if seen.insert(a.item_id.as_str()) {
+            facts.push((item_facts(&loaded.pack, &a.item_id)?, a.outcome));
+        }
+    }
+    let answered: Vec<(AnsweredItem, Option<Outcome>)> = facts.iter().map(|(f, o)| (f.answered(&pack_id), *o)).collect();
+    let now = Local::now();
+    state.study.record_exam(&pack_id, &answered, &cfg.grading, duration_secs, now.timestamp_millis(), now.date_naive())
+}
+
+#[tauri::command]
+async fn list_exams(state: State<'_, AppState>, pack_id: Option<String>, limit: u32) -> Result<Vec<ExamRecord>, PackError> {
+    state.study.exams(pack_id.as_deref(), limit.clamp(1, 200))
 }
 
 #[tauri::command]
@@ -88,7 +173,17 @@ pub fn run() {
             app.manage(AppState { packs, study });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![import_pack, list_packs, get_pack, load_study_state, record_answer, get_activity])
+        .invoke_handler(tauri::generate_handler![
+            import_pack,
+            list_packs,
+            get_pack,
+            load_study_state,
+            record_answer,
+            get_activity,
+            start_exam,
+            finish_exam,
+            list_exams
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

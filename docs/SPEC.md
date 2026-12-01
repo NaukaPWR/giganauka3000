@@ -157,6 +157,13 @@ Pełny, wiążący opis formatu: `schema/pack.schema.json`.
   „Prawie” zostawia pytanie w tym samym pudełku z terminem na jutro. Sesja „Powtórki na dziś” to zaległe pytania (najpierw niższe pudełka) i do 10 nowych.
   Postęp liczy się w każdym trybie (powtórki, quiz, fiszki). Opanowanie działu i paczki = średnia pozycja w pudełkach (nowe 0%, pudełko 5 = 100%).
 - **Symulacja kolosa:** losowanie wg `exam` z paczki (liczba pytań, czas, opcjonalnie wagi działów), bez podpowiedzi, wynik w % i ocena w skali PWr, przegląd błędów na końcu.
+  Na kolos trafiają pytania bez `exam: false`, z typów `exam.types` (domyślnie wszystkie poza flashcard i sketch), które aplikacja umie już sprawdzić.
+  Z `sectionWeights` każdy dział dostaje część pytań proporcjonalną do wagi (dział bez wagi = 1), ograniczoną liczbą jego pytań; bez wag losowanie jest równe.
+  Paczka bez `exam`: do 20 pytań, 1,5 minuty na pytanie, skala PWr 2.0–5.5.
+  Przebieg liniowy: pytanie można pominąć (wraca na koniec), zatwierdzonej odpowiedzi nie da się zmienić; po czasie kolos oddaje się sam.
+  Pytania otwarte ocenia się samemu po oddaniu. Punkty: dobrze 1, prawie ½, źle i brak odpowiedzi 0; ocena = najwyższy osiągnięty próg.
+  Procent i ocenę liczy rdzeń z progów paczki. Odpowiedzi z kolosa trafiają do pudełek Leitnera i dają XP (bez premii za serię).
+  Odznaki: „Kolos zdany” (ocena powyżej najniższego progu), „Celujący” (najwyższy próg).
 - **Czytanie notatek:** notatki działu z wzorami i obrazkami; przycisk „przećwicz ten dział”.
 
 ## 5. Grywalizacja (lokalna)

@@ -1,17 +1,20 @@
 import { useMemo, useRef, useState } from "react";
 import { pl } from "../../i18n/pl";
 import { gradeFormula, parseSafe, symbolTex, toTex, type MathError } from "../../lib/mathcheck";
-import type { FormulaItem, Outcome } from "../../lib/types";
+import type { ExamResponse, FormulaItem, Outcome } from "../../lib/types";
 import { MathTex } from "../MathTex";
 import { mathErrorMessage } from "./mathMessages";
 
 interface Props {
   item: FormulaItem;
   answered: Outcome | null;
-  onAnswer: (o: Outcome) => void;
+  /** `response` describes what was answered (used for the exam review). */
+  onAnswer: (o: Outcome, response: ExamResponse) => void;
+  /** Label of the submit button (default "Sprawdź"). */
+  submitLabel?: string;
 }
 
-export function FormulaQuestion({ item, answered, onAnswer }: Props) {
+export function FormulaQuestion({ item, answered, onAnswer, submitLabel }: Props) {
   const names = useMemo(() => Object.keys(item.variables), [item]);
   const [text, setText] = useState("");
   const [error, setError] = useState<MathError | null>(null);
@@ -43,9 +46,10 @@ export function FormulaQuestion({ item, answered, onAnswer }: Props) {
       setBroken(true);
       return;
     }
-    setStudentTex(toTex(r.node));
+    const tex = toTex(r.node);
+    setStudentTex(tex);
     inputRef.current?.blur();
-    onAnswer(r.correct ? "good" : "bad");
+    onAnswer(r.correct ? "good" : "bad", { type: "formula", text, tex });
   }
 
   function insert(name: string) {
@@ -123,7 +127,7 @@ export function FormulaQuestion({ item, answered, onAnswer }: Props) {
       {!answered && !broken && (
         <div className="study-actions">
           <button type="button" className="btn btn-primary" onClick={check} disabled={!text.trim()}>
-            {pl.quiz.check}
+            {submitLabel ?? pl.quiz.check}
           </button>
         </div>
       )}

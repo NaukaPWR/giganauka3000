@@ -2,10 +2,11 @@
 import { pl } from "../i18n/pl";
 import type { Badge } from "./types";
 
-/** Display order; exam badges unlock with the exam simulation (M4). */
+/** Display order. */
 export const BADGE_KEYS = ["streak7", "flashcards100", "section", "xp1000", "examPassed", "examTop"] as const;
 export type BadgeKey = (typeof BADGE_KEYS)[number];
-const NOT_YET_AVAILABLE: ReadonlySet<BadgeKey> = new Set(["examPassed", "examTop"]);
+/** Badges whose feature does not exist yet (shown as "wkrótce"). */
+const NOT_YET_AVAILABLE: ReadonlySet<BadgeKey> = new Set();
 
 export interface BadgeView {
   key: BadgeKey;

@@ -183,6 +183,50 @@ export interface RecordResult {
   newBadges: Badge[];
 }
 
+export interface Threshold {
+  minPercent: number;
+  grade: string;
+}
+
+export interface ExamPlan {
+  itemIds: string[];
+  timeMinutes: number;
+  grading: Threshold[];
+  /** How many questions could appear at all. */
+  eligible: number;
+  /** The pack defines its own exam settings. */
+  fromPack: boolean;
+}
+
+export interface ExamRecord {
+  id: number;
+  packId: string;
+  finishedAt: number;
+  durationSecs: number;
+  questions: number;
+  percent: number;
+  grade: string;
+  passed: boolean;
+}
+
+export interface ExamResult {
+  exam: ExamRecord;
+  top: boolean;
+  items: Record<string, ItemState>;
+  xp: number;
+  levelUp: boolean;
+  stats: Stats;
+  newBadges: Badge[];
+}
+
+/** What the student answered, kept for the review after an exam. */
+export type ExamResponse =
+  | { type: "mcq"; selected: number[] }
+  | { type: "order"; arranged: string[] }
+  | { type: "formula"; text: string; tex: string | null }
+  | { type: "numeric"; text: string; value: number }
+  | { type: "open"; text: string; checked: boolean[] };
+
 export interface DayActivity {
   day: string;
   answers: number;
@@ -201,7 +245,9 @@ export type IssueKind =
   | "unsafePath"
   | "emptyRange"
   | "formulaChars"
-  | "formulaSymbols";
+  | "formulaSymbols"
+  | "gradingStart"
+  | "gradingOrder";
 
 export interface Issue {
   kind: IssueKind;

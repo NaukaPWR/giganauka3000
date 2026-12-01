@@ -57,3 +57,4 @@ docs/SPEC.md      specyfikacja
 - [x] Wygląd (między M1 a M2): ciepła paleta i fonty z makiet na wszystkich ekranach (XP, seria dni, cel dnia i odznaki działają od M3)
 - [x] M2 Wzory i liczby: `formula` z równoważnością przez math.js, `numeric` z tolerancją i wykrywaniem przedrostka, kontrola wzorów przy imporcie
 - [x] M3 Powtórki + grywalizacja: Leitner w SQLite, XP i poziomy, seria dni, cel dnia, odznaki, ekran „Postępy”, migracja z `progress.json`
+- [x] M4 Symulacja kolosa: losowanie z wagami działów, zegar, pomijanie na koniec, samoocena otwartych, ocena PWr w rdzeniu, przegląd błędów, historia, odznaki kolosa

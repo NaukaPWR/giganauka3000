@@ -33,6 +33,10 @@ pub enum IssueKind {
     FormulaChars,
     /// formula: `answer` uses names that are neither variables nor known functions; `detail` lists them.
     FormulaSymbols,
+    /// exam.grading: the first threshold must start at 0%.
+    GradingStart,
+    /// exam.grading: thresholds must strictly increase; `detail` is the grade out of order.
+    GradingOrder,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -195,6 +199,28 @@ pub fn validate_pack(pack: &Value, files: &HashSet<String>) -> Vec<Issue> {
             _ => {}
         }
     }
+
+    if let Some(exam) = pack["exam"].as_object() {
+        let grading: Vec<(f64, &str)> = exam["grading"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|t| (t["minPercent"].as_f64().unwrap_or_default(), t["grade"].as_str().unwrap_or_default()))
+            .collect();
+        if grading.first().is_some_and(|(p, _)| *p != 0.0) {
+            issues.push(Issue::new(IssueKind::GradingStart, "exam.grading", None));
+        }
+        for pair in grading.windows(2) {
+            if pair[1].0 <= pair[0].0 {
+                issues.push(Issue::new(IssueKind::GradingOrder, "exam.grading", Some(pair[1].1.to_string())));
+            }
+        }
+        for sid in exam.get("sectionWeights").and_then(Value::as_object).into_iter().flat_map(|o| o.keys()) {
+            if !section_ids.contains(sid.as_str()) {
+                issues.push(Issue::new(IssueKind::UnknownSection, "exam.sectionWeights", Some(sid.clone())));
+            }
+        }
+    }
     issues
 }
 
@@ -247,6 +273,17 @@ mod tests {
         p["items"][1]["answer"] = json!("U == I");
         let issues = validate_pack(&p, &HashSet::new());
         assert!(issues.iter().any(|i| i.kind == IssueKind::FormulaChars), "{issues:?}");
+    }
+
+    #[test]
+    fn exam_settings_are_checked() {
+        let mut p = minimal();
+        p["exam"] = json!({ "questions": 1, "timeMinutes": 5, "sectionWeights": { "a": 1, "zz": 2 },
+                            "grading": [{ "minPercent": 10, "grade": "2.0" }, { "minPercent": 5, "grade": "3.0" }] });
+        let kinds: Vec<_> = validate_pack(&p, &HashSet::new()).into_iter().map(|i| (i.kind, i.detail)).collect();
+        assert!(kinds.contains(&(IssueKind::GradingStart, None)), "{kinds:?}");
+        assert!(kinds.contains(&(IssueKind::GradingOrder, Some("3.0".into()))), "{kinds:?}");
+        assert!(kinds.contains(&(IssueKind::UnknownSection, Some("zz".into()))), "{kinds:?}");
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! (for XP, streak, study time and statistics) and earned badges.
 //! Replaces the M1 `progress.json`, which is imported once and renamed to `progress.json.migrated`.
 
+pub mod exam;
 pub mod rules;
 
 use crate::packs::PackError;
@@ -91,6 +92,33 @@ pub struct DayActivity {
     pub minutes: u32,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExamRecord {
+    pub id: i64,
+    pub pack_id: String,
+    pub finished_at: i64,
+    pub duration_secs: u32,
+    pub questions: u32,
+    pub percent: f64,
+    pub grade: String,
+    pub passed: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExamResult {
+    pub exam: ExamRecord,
+    /// Highest grade on the scale.
+    pub top: bool,
+    /// New Leitner state of the answered questions.
+    pub items: BTreeMap<String, ItemState>,
+    pub xp: u32,
+    pub level_up: bool,
+    pub stats: Stats,
+    pub new_badges: Vec<Badge>,
+}
+
 /// What the store needs to know about the answered question (taken from the pack, not the UI).
 pub struct AnsweredItem<'a> {
     pub pack_id: &'a str,
@@ -156,43 +184,109 @@ impl StudyStore {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let level_before = level_of(&tx)?;
-
-        let prev: Option<ItemState> = tx
-            .query_row(
-                "SELECT box, due, attempts, good, last_result, last_at FROM items WHERE pack_id = ?1 AND item_id = ?2",
-                params![item.pack_id, item.item_id],
-                |r| row_to_state(r, 0),
-            )
-            .optional()?;
-        let prev_card = prev.as_ref().and_then(|s| Some(Card { leitner_box: s.leitner_box, due: parse_day(&s.due)? }));
-        let card = rules::schedule(prev_card, outcome, today);
-        let state = ItemState {
-            leitner_box: card.leitner_box,
-            due: fmt_day(card.due),
-            attempts: prev.as_ref().map_or(0, |p| p.attempts) + 1,
-            good: prev.as_ref().map_or(0, |p| p.good) + u32::from(outcome == Outcome::Good),
-            last_result: outcome,
-            last_at: at_ms,
-        };
-        tx.execute(
-            "INSERT INTO items (pack_id, item_id, box, due, attempts, good, last_result, last_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT (pack_id, item_id) DO UPDATE SET
-               box = excluded.box, due = excluded.due, attempts = excluded.attempts, good = excluded.good,
-               last_result = excluded.last_result, last_at = excluded.last_at",
-            params![item.pack_id, item.item_id, state.leitner_box, state.due, state.attempts, state.good, outcome.as_str(), at_ms],
-        )?;
-
-        let xp = rules::answer_xp(item.item_type, item.difficulty, outcome, combo);
-        tx.execute(
-            "INSERT INTO answers (pack_id, item_id, item_type, outcome, at, day, xp) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![item.pack_id, item.item_id, item.item_type, outcome.as_str(), at_ms, fmt_day(today), xp],
-        )?;
-
+        let (state, xp) = record_in(&tx, item, outcome, combo, at_ms, today)?;
         let stats = stats(&tx, today)?;
-        let new_badges = award_badges(&tx, item, &stats, at_ms)?;
+        let new_badges = award_badges(&tx, Some(item), &stats, at_ms)?;
         tx.commit()?;
         Ok(RecordResult { item: state, xp, level_up: stats.level.level > level_before, stats, new_badges })
+    }
+
+    /// Stores a finished exam. Answered questions go through the normal Leitner/XP path (no combo
+    /// bonus); unanswered ones only count as 0 points. `points` per answer: good 1, almost ½, bad 0.
+    pub fn record_exam(
+        &self,
+        pack_id: &str,
+        answers: &[(AnsweredItem, Option<Outcome>)],
+        grading: &[exam::Threshold],
+        duration_secs: u32,
+        at_ms: i64,
+        today: NaiveDate,
+    ) -> Result<ExamResult, PackError> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let level_before = level_of(&tx)?;
+        let mut items = BTreeMap::new();
+        let mut xp = 0;
+        let mut points = 0.0;
+        for (item, outcome) in answers {
+            let Some(outcome) = *outcome else { continue };
+            points += match outcome {
+                Outcome::Good => 1.0,
+                Outcome::Almost => 0.5,
+                Outcome::Bad => 0.0,
+            };
+            let (state, gained) = record_in(&tx, item, outcome, 0, at_ms, today)?;
+            xp += gained;
+            items.insert(item.item_id.to_string(), state);
+        }
+        let questions = answers.len().max(1);
+        let percent = (points * 1000.0 / questions as f64).round() / 10.0;
+        let (idx, grade) = exam::grade_for(percent, grading);
+        let passed = idx > 0;
+        let top = grading.len() > 1 && idx == grading.len() - 1;
+        tx.execute(
+            "INSERT INTO exams (pack_id, finished_at, duration_secs, questions, percent, grade, passed) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![pack_id, at_ms, duration_secs, answers.len() as u32, percent, grade, passed],
+        )?;
+        let id = tx.last_insert_rowid();
+
+        let stats = stats(&tx, today)?;
+        let mut new_badges = Vec::new();
+        for (item, outcome) in answers {
+            if outcome.is_some() {
+                new_badges.extend(award_badges(&tx, Some(item), &stats, at_ms)?);
+            }
+        }
+        if answers.iter().all(|(_, o)| o.is_none()) {
+            new_badges.extend(award_badges(&tx, None, &stats, at_ms)?);
+        }
+        if passed {
+            new_badges.extend(insert_badge(&tx, "examPassed", at_ms)?);
+        }
+        if top {
+            new_badges.extend(insert_badge(&tx, "examTop", at_ms)?);
+        }
+        tx.commit()?;
+        Ok(ExamResult {
+            exam: ExamRecord {
+                id,
+                pack_id: pack_id.to_string(),
+                finished_at: at_ms,
+                duration_secs,
+                questions: answers.len() as u32,
+                percent,
+                grade,
+                passed,
+            },
+            top,
+            items,
+            xp,
+            level_up: stats.level.level > level_before,
+            stats,
+            new_badges,
+        })
+    }
+
+    /// Recent exams, newest first; all packs when `pack_id` is None.
+    pub fn exams(&self, pack_id: Option<&str>, limit: u32) -> Result<Vec<ExamRecord>, PackError> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, pack_id, finished_at, duration_secs, questions, percent, grade, passed FROM exams
+             WHERE ?1 IS NULL OR pack_id = ?1 ORDER BY finished_at DESC, id DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![pack_id, limit], |r| {
+            Ok(ExamRecord {
+                id: r.get(0)?,
+                pack_id: r.get(1)?,
+                finished_at: r.get(2)?,
+                duration_secs: r.get(3)?,
+                questions: r.get(4)?,
+                percent: r.get(5)?,
+                grade: r.get(6)?,
+                passed: r.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Per-day activity for the last `days` days, oldest first (days without answers included).
@@ -224,6 +318,41 @@ impl StudyStore {
     }
 }
 
+/// Schedules one answer and stores it in the history. Returns the new state and XP gained.
+fn record_in(conn: &Connection, item: &AnsweredItem, outcome: Outcome, combo: u32, at_ms: i64, today: NaiveDate) -> rusqlite::Result<(ItemState, u32)> {
+    let prev: Option<ItemState> = conn
+        .query_row(
+            "SELECT box, due, attempts, good, last_result, last_at FROM items WHERE pack_id = ?1 AND item_id = ?2",
+            params![item.pack_id, item.item_id],
+            |r| row_to_state(r, 0),
+        )
+        .optional()?;
+    let prev_card = prev.as_ref().and_then(|s| Some(Card { leitner_box: s.leitner_box, due: parse_day(&s.due)? }));
+    let card = rules::schedule(prev_card, outcome, today);
+    let state = ItemState {
+        leitner_box: card.leitner_box,
+        due: fmt_day(card.due),
+        attempts: prev.as_ref().map_or(0, |p| p.attempts) + 1,
+        good: prev.as_ref().map_or(0, |p| p.good) + u32::from(outcome == Outcome::Good),
+        last_result: outcome,
+        last_at: at_ms,
+    };
+    conn.execute(
+        "INSERT INTO items (pack_id, item_id, box, due, attempts, good, last_result, last_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT (pack_id, item_id) DO UPDATE SET
+           box = excluded.box, due = excluded.due, attempts = excluded.attempts, good = excluded.good,
+           last_result = excluded.last_result, last_at = excluded.last_at",
+        params![item.pack_id, item.item_id, state.leitner_box, state.due, state.attempts, state.good, outcome.as_str(), at_ms],
+    )?;
+    let xp = rules::answer_xp(item.item_type, item.difficulty, outcome, combo);
+    conn.execute(
+        "INSERT INTO answers (pack_id, item_id, item_type, outcome, at, day, xp) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![item.pack_id, item.item_id, item.item_type, outcome.as_str(), at_ms, fmt_day(today), xp],
+    )?;
+    Ok((state, xp))
+}
+
 fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -249,7 +378,17 @@ fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
            xp INTEGER NOT NULL
          );
          CREATE INDEX IF NOT EXISTS answers_day ON answers (day);
-         CREATE TABLE IF NOT EXISTS badges (id TEXT PRIMARY KEY, earned_at INTEGER NOT NULL);",
+         CREATE TABLE IF NOT EXISTS badges (id TEXT PRIMARY KEY, earned_at INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS exams (
+           id INTEGER PRIMARY KEY,
+           pack_id TEXT NOT NULL,
+           finished_at INTEGER NOT NULL,
+           duration_secs INTEGER NOT NULL,
+           questions INTEGER NOT NULL,
+           percent REAL NOT NULL,
+           grade TEXT NOT NULL,
+           passed INTEGER NOT NULL
+         );",
     )?;
     conn.execute(
         "INSERT INTO meta (key, value) VALUES ('schema_version', ?1) ON CONFLICT (key) DO NOTHING",
@@ -308,8 +447,13 @@ fn badges(conn: &Connection) -> rusqlite::Result<Vec<Badge>> {
     stmt.query_map([], |r| Ok(Badge { id: r.get(0)?, earned_at: r.get(1)? }))?.collect()
 }
 
+fn insert_badge(conn: &Connection, id: &str, at_ms: i64) -> rusqlite::Result<Option<Badge>> {
+    let inserted = conn.execute("INSERT INTO badges (id, earned_at) VALUES (?1, ?2) ON CONFLICT (id) DO NOTHING", params![id, at_ms])?;
+    Ok((inserted > 0).then(|| Badge { id: id.to_string(), earned_at: at_ms }))
+}
+
 /// Checks badge conditions after an answer and stores the ones earned now.
-fn award_badges(conn: &Connection, item: &AnsweredItem, stats: &Stats, at_ms: i64) -> rusqlite::Result<Vec<Badge>> {
+fn award_badges(conn: &Connection, item: Option<&AnsweredItem>, stats: &Stats, at_ms: i64) -> rusqlite::Result<Vec<Badge>> {
     let mut candidates: Vec<String> = Vec::new();
     if stats.streak >= 7 {
         candidates.push("streak7".into());
@@ -317,13 +461,13 @@ fn award_badges(conn: &Connection, item: &AnsweredItem, stats: &Stats, at_ms: i6
     if stats.xp >= 1000 {
         candidates.push("xp1000".into());
     }
-    if item.item_type == "flashcard" {
+    if item.is_some_and(|i| i.item_type == "flashcard") {
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM answers WHERE item_type = 'flashcard'", [], |r| r.get(0))?;
         if n >= 100 {
             candidates.push("flashcards100".into());
         }
     }
-    if !item.section_items.is_empty() {
+    if let Some(item) = item.filter(|i| !i.section_items.is_empty()) {
         let mut stmt = conn.prepare("SELECT box FROM items WHERE pack_id = ?1 AND item_id = ?2")?;
         let mut all_top = true;
         for id in item.section_items {
@@ -339,10 +483,7 @@ fn award_badges(conn: &Connection, item: &AnsweredItem, stats: &Stats, at_ms: i6
     }
     let mut earned = Vec::new();
     for id in candidates {
-        let inserted = conn.execute("INSERT INTO badges (id, earned_at) VALUES (?1, ?2) ON CONFLICT (id) DO NOTHING", params![id, at_ms])?;
-        if inserted > 0 {
-            earned.push(Badge { id, earned_at: at_ms });
-        }
+        earned.extend(insert_badge(conn, &id, at_ms)?);
     }
     Ok(earned)
 }
@@ -454,6 +595,38 @@ mod tests {
         assert_eq!(earned.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), vec!["section:p/s"]);
         let again = store.record(&item("q1", "mcq", &sec), Outcome::Good, 0, 0, day).unwrap();
         assert!(again.new_badges.is_empty());
+    }
+
+    #[test]
+    fn records_exams_with_grade_badges_and_history() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = StudyStore::open(&tmp.path().join("study.db"), None).unwrap();
+        let grading = exam::config(&serde_json::Value::Null).grading;
+        let none: Vec<String> = Vec::new();
+        let today = d("2026-12-01");
+        let answers = vec![
+            (item("q1", "mcq", &none), Some(Outcome::Good)),
+            (item("q2", "numeric", &none), Some(Outcome::Almost)),
+            (item("q3", "mcq", &none), Some(Outcome::Bad)),
+            (item("q4", "open", &none), None),
+        ];
+        // 1 + 0.5 of 4 = 37.5% → 2.0, not passed; unanswered q4 not stored.
+        let r = store.record_exam("p", &answers, &grading, 600, 1_000, today).unwrap();
+        assert_eq!((r.exam.percent, r.exam.grade.as_str(), r.exam.passed, r.top), (37.5, "2.0", false, false));
+        assert_eq!(r.items.len(), 3);
+        assert_eq!(r.xp, 10 + 8);
+        assert!(r.new_badges.is_empty());
+
+        let all_good: Vec<_> = (1..=4).map(|i| (item(["q1", "q2", "q3", "q4"][i - 1], "mcq", &none), Some(Outcome::Good))).collect();
+        let r = store.record_exam("p", &all_good, &grading, 300, 2_000, today).unwrap();
+        assert_eq!((r.exam.percent, r.exam.grade.as_str(), r.top), (100.0, "5.5", true));
+        let ids: Vec<_> = r.new_badges.iter().map(|b| b.id.as_str()).collect();
+        assert_eq!(ids, vec!["examPassed", "examTop"]);
+
+        let history = store.exams(Some("p"), 10).unwrap();
+        assert_eq!(history.iter().map(|e| e.grade.as_str()).collect::<Vec<_>>(), vec!["5.5", "2.0"]);
+        assert!(store.exams(Some("other"), 10).unwrap().is_empty());
+        assert_eq!(store.exams(None, 1).unwrap().len(), 1);
     }
 
     #[test]

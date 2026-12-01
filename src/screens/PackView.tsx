@@ -1,7 +1,9 @@
-import type { CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { pl } from "../i18n/pl";
+import { listExams } from "../lib/api";
+import { relativeDay } from "../lib/exam";
 import { dueSummary, mastery } from "../lib/progress";
-import type { Item, LoadedPack, Progress, Section } from "../lib/types";
+import type { ExamRecord, Item, LoadedPack, Progress, Section } from "../lib/types";
 
 export type StudyMode = "quiz" | "flashcards" | "review";
 
@@ -11,6 +13,7 @@ interface Props {
   today: string;
   onNotes: (sectionId: string) => void;
   onStudy: (mode: StudyMode, sectionId?: string) => void;
+  onExam: () => void;
 }
 
 interface Group {
@@ -46,7 +49,7 @@ function sectionTag(pct: number, started: boolean): { label: string; cls: string
   return { label: `${pct}%`, cls: "tag-neutral" };
 }
 
-export function PackView({ loaded, progress, today, onNotes, onStudy }: Props) {
+export function PackView({ loaded, progress, today, onNotes, onStudy, onExam }: Props) {
   const { pack } = loaded;
   const packProgress = progress[pack.meta.id];
   const groups = groupSections(pack.sections);
@@ -56,6 +59,12 @@ export function PackView({ loaded, progress, today, onNotes, onStudy }: Props) {
   const quizCount = countQuiz(pack.items);
   const flashCount = countFlashcards(pack.items);
   const review = dueSummary(pack.items, packProgress, today);
+  const [lastExam, setLastExam] = useState<ExamRecord | null>(null);
+  useEffect(() => {
+    listExams(pack.meta.id, 1)
+      .then((e) => setLastExam(e[0] ?? null))
+      .catch((e) => console.error("list_exams failed", e));
+  }, [pack.meta.id]);
 
   return (
     <main className="screen screen-wide">
@@ -80,6 +89,12 @@ export function PackView({ loaded, progress, today, onNotes, onStudy }: Props) {
               {pl.pack.flashcardsAll}
             </button>
           </div>
+          <button type="button" className="btn btn-outline btn-block-center" disabled={!quizCount} onClick={onExam}>
+            {pl.pack.exam}
+          </button>
+          {lastExam && (
+            <p className="hint hint-center">{pl.pack.lastExam(lastExam.grade, lastExam.percent, relativeDay(lastExam.finishedAt))}</p>
+          )}
           <div className="goal-row goal-row-spaced">
             <span>{pl.pack.mastered}</span>
             <span>{totalPct}%</span>
