@@ -361,6 +361,32 @@ export type AuthError =
   | { code: "notLoggedIn" }
   | { code: "storage"; detail: string };
 
+export interface FriendSummary {
+  login: string;
+  name: string;
+  updated: string;
+  level: number;
+  xpTotal: number;
+  xpWeek: number;
+  weekStart: string;
+  streak: number;
+  bestStreak: number;
+  badges: string[];
+  /** pack id → mastered 0–1 */
+  packs: Record<string, number>;
+  /** [ISO time, text] */
+  recent: [string, string][];
+}
+
+export interface FriendsData {
+  me: string | null;
+  friends: FriendSummary[];
+  fetchedAt: number;
+  publishedAt: number | null;
+  offline: boolean;
+  error: AuthError | null;
+}
+
 export interface SocialSettings {
   shareEnabled: boolean;
   displayName: string | null;

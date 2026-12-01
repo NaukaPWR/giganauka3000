@@ -11,7 +11,7 @@ import { OpenQuestion } from "../components/questions/OpenQuestion";
 import { OrderQuestion } from "../components/questions/OrderQuestion";
 import { SketchQuestion } from "../components/questions/SketchQuestion";
 import { pl } from "../i18n/pl";
-import { packFileUrl, recordAnswer, socialNote } from "../lib/api";
+import { packFileUrl, recordAnswer, socialNote, socialSyncQuiet } from "../lib/api";
 import { boxCounts, daysBetween, previewDue, reviewQueue } from "../lib/progress";
 import { shuffled } from "../lib/random";
 import { SUPPORTED_TYPES, type Item, type ItemState, type LoadedPack, type Outcome, type RecordResult } from "../lib/types";
@@ -146,7 +146,9 @@ export function Study({ loaded, mode, sectionId, itemIds, progress, today, onRec
     const almost = rated.filter((r) => r.outcome === "almost").length;
     const pct = Math.round(((good + almost / 2) / rated.length) * 100);
     const n = pl.friends.notes;
-    void socialNote(mode === "flashcards" ? n.flashcards(rated.length, scope) : mode === "review" ? n.review(rated.length, scope) : n.quiz(rated.length, scope, pct));
+    void socialNote(mode === "flashcards" ? n.flashcards(rated.length, scope) : mode === "review" ? n.review(rated.length, scope) : n.quiz(rated.length, scope, pct)).then(
+      () => socialSyncQuiet("session"),
+    );
   }, [finished, results, mode, sectionId, pack]);
 
   if (queue.length === 0) {

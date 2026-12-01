@@ -3368,3 +3368,7 @@ textarea.input {
   font: 13px/1.5 var(--font-mono);
   white-space: pre;
 }
+
+.share-status {
+  align-items: center;
+}

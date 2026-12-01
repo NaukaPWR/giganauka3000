@@ -1,12 +1,24 @@
 import { useEffect, useState } from "react";
 import { pl } from "../i18n/pl";
-import { socialPreview, socialSetName, socialSetSharing, socialSettings } from "../lib/api";
-import type { AuthError, SocialSettings } from "../lib/types";
+import { socialDeleteMine, socialPreview, socialSetName, socialSetSharing, socialSettings, socialSync } from "../lib/api";
+import type { AuthError, FriendsData, SocialSettings } from "../lib/types";
 
 const t = pl.friends;
 
-/** "Twoje udostępnianie": opt-in switch, display name and the exact file that would be shared. */
-export function SharingPanel() {
+function errorOf(e: unknown): string {
+  const code = (e as AuthError | undefined)?.code;
+  return (code && t.errors[code]) || t.errors.gitHub;
+}
+
+function timeLabel(ms: number): string {
+  return new Date(ms).toLocaleString("pl-PL", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+}
+
+/** "Twoje udostępnianie": opt-in switch, display name, the exact file shared, sending and deleting. */
+export function SharingPanel({ data, onData }: { data: FriendsData | null; onData: (d: FriendsData) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [info, setInfo] = useState<string | null>(null);
   const [settings, setSettings] = useState<SocialSettings | null>(null);
   const [name, setName] = useState("");
   const [nameSaved, setNameSaved] = useState(false);
@@ -25,9 +37,41 @@ export function SharingPanel() {
     void load();
   }, []);
 
+  async function sendNow() {
+    setBusy(true);
+    setError(null);
+    try {
+      const d = await socialSync("manual");
+      onData(d);
+      if (d.error) setError(errorOf(d.error));
+      else if (d.offline) setError(t.offline);
+    } catch (e) {
+      setError(errorOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function toggle(on: boolean) {
+    setInfo(null);
     await socialSetSharing(on).catch(() => setError(t.errors.storage));
     await load();
+    if (on) await sendNow();
+  }
+
+  async function deleteMine() {
+    setConfirm(false);
+    setBusy(true);
+    setError(null);
+    try {
+      onData(await socialDeleteMine());
+      setInfo(t.sharing.deleted);
+      await load();
+    } catch (e) {
+      setError(errorOf(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function saveName() {
@@ -60,6 +104,15 @@ export function SharingPanel() {
         {s.toggle}
       </label>
       <p className="field-hint">{settings.shareEnabled ? s.on : s.off}</p>
+      {settings.shareEnabled && (
+        <div className="btn-row share-status">
+          <span className="muted">{data?.publishedAt ? s.sentAt(timeLabel(data.publishedAt)) : s.notSentYet}</span>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => void sendNow()} disabled={busy}>
+            {busy ? s.sending : s.sendNow}
+          </button>
+        </div>
+      )}
+      {info && <p className="notice">{info}</p>}
 
       <div className="field">
         <label className="field-label" htmlFor="share-name">
@@ -92,6 +145,24 @@ export function SharingPanel() {
           <p className="field-hint">{s.previewHint}</p>
           <pre className="json-preview">{preview}</pre>
         </>
+      )}
+
+      {confirm ? (
+        <div className="confirm-inline">
+          {s.confirmDelete}
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void deleteMine()}>
+            {s.deleteYes}
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirm(false)}>
+            {s.deleteNo}
+          </button>
+        </div>
+      ) : (
+        <div className="btn-row">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirm(true)} disabled={busy}>
+            {s.deleteMine}
+          </button>
+        </div>
       )}
     </section>
   );

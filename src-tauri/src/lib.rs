@@ -21,6 +21,8 @@ struct AppState {
     study: StudyStore,
     drafts: DraftStore,
     social: std::sync::Arc<social::Social>,
+    /// Last known state of the friends (`social-cache.json`), for the offline screen.
+    social_cache: PathBuf,
 }
 
 // ------------------------------------------------------------------ friends: GitHub sign-in
@@ -78,8 +80,11 @@ async fn auth_cancel(state: State<'_, AppState>) -> Result<(), AuthError> {
 async fn auth_logout(state: State<'_, AppState>) -> Result<(), AuthError> {
     let social = state.social.clone();
     blocking(move || social.logout()).await?;
-    state.study.set_setting("github_login", None)?;
-    state.study.set_setting("github_name", None)?;
+    for key in ["github_login", "github_name", "published_at"] {
+        state.study.set_setting(key, None)?;
+    }
+    // Friends' data belongs to the group, not to this computer once signed out.
+    let _ = std::fs::remove_file(&state.social_cache);
     Ok(())
 }
 
@@ -121,6 +126,10 @@ async fn social_set_name(state: State<'_, AppState>, name: String) -> Result<(),
 /// Exactly the summary that sharing would send (nothing is sent here).
 #[tauri::command]
 async fn social_preview(state: State<'_, AppState>) -> Result<social::summary::Summary, AuthError> {
+    build_summary(&state)
+}
+
+fn build_summary(state: &AppState) -> Result<social::summary::Summary, AuthError> {
     let study = &state.study;
     let login = study.setting("github_login")?.ok_or(AuthError::NotLoggedIn)?;
     let name = study.setting("display_name")?.or(study.setting("github_name")?).unwrap_or_else(|| login.clone());
@@ -132,6 +141,122 @@ async fn social_preview(state: State<'_, AppState>) -> Result<social::summary::S
         .collect();
     let snap = study.social_snapshot(Local::now().date_naive())?;
     Ok(social::summary::build(&snap, &packs, &login, &name, social::now_ms()))
+}
+
+/// Publishing at most this often (unless asked explicitly); fetching on screen open at most this often.
+const PUBLISH_EVERY_MS: i64 = 10 * 60 * 1000;
+const OPEN_FETCH_EVERY_MS: i64 = 60 * 1000;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FriendsData {
+    me: Option<String>,
+    friends: Vec<social::backend::FriendSummary>,
+    /// Unix ms of the last successful fetch (0 = never).
+    fetched_at: i64,
+    /// Unix ms of the last successful publish of the own summary.
+    published_at: Option<i64>,
+    /// This sync could not reach GitHub; the data is from the cache.
+    offline: bool,
+    /// Another problem (e.g. no write access), as the UI error code.
+    error: Option<AuthError>,
+}
+
+fn friends_data(state: &AppState, cache: &social::backend::Cache, offline: bool, error: Option<AuthError>) -> Result<FriendsData, AuthError> {
+    Ok(FriendsData {
+        me: state.study.setting("github_login")?,
+        friends: cache.friends.values().map(|(_, f)| f.clone()).collect(),
+        fetched_at: cache.fetched_at,
+        published_at: state.study.setting("published_at")?.and_then(|s| s.parse().ok()),
+        offline,
+        error,
+    })
+}
+
+/// Friends from the local cache only (instant, offline).
+#[tauri::command]
+async fn social_friends(state: State<'_, AppState>) -> Result<FriendsData, AuthError> {
+    friends_data(&state, &social::backend::Cache::load(&state.social_cache), false, None)
+}
+
+/// Publishes the own summary (if sharing is on and it is due) and refreshes friends.
+/// `reason`: "open" (screen opened), "timer" (every 15 min / start), "session" (after studying,
+/// publish only) or "manual" (publish now and refresh).
+#[tauri::command]
+async fn social_sync(state: State<'_, AppState>, reason: String) -> Result<FriendsData, AuthError> {
+    let now = social::now_ms();
+    let mut cache = social::backend::Cache::load(&state.social_cache);
+    let sharing = state.study.setting("share_enabled")?.as_deref() == Some("1");
+    let last_publish: i64 = state.study.setting("published_at")?.and_then(|s| s.parse().ok()).unwrap_or(0);
+    let publish_due = sharing && (reason == "manual" || now - last_publish >= PUBLISH_EVERY_MS);
+    let fetch_due = match reason.as_str() {
+        "session" => false,
+        "open" => now - cache.fetched_at >= OPEN_FETCH_EVERY_MS,
+        _ => true,
+    };
+    if !publish_due && !fetch_due {
+        return friends_data(&state, &cache, false, None);
+    }
+    let summary = if publish_due { build_summary(&state).ok() } else { None };
+    let known = cache.versions();
+    let social = state.social.clone();
+    let result = blocking(move || {
+        // Another sync is talking to GitHub: let it finish, answer from the cache.
+        let Ok(_guard) = social.syncing.try_lock() else { return Ok((false, None)) };
+        let token = social.token()?;
+        let be = social.backend(&token);
+        let published = match &summary {
+            Some(s) => {
+                use social::backend::SocialBackend;
+                be.publish(s)?;
+                true
+            }
+            None => false,
+        };
+        let fetched = if fetch_due {
+            use social::backend::SocialBackend;
+            Some(be.fetch_all(&known)?)
+        } else {
+            None
+        };
+        Ok((published, fetched))
+    })
+    .await;
+    match result {
+        Ok((published, fetched)) => {
+            if published {
+                state.study.set_setting("published_at", Some(&now.to_string()))?;
+            }
+            if let Some(f) = fetched {
+                cache.apply(f, now);
+                let _ = cache.save(&state.social_cache);
+            }
+            friends_data(&state, &cache, false, None)
+        }
+        Err(AuthError::Network { .. }) => friends_data(&state, &cache, true, None),
+        Err(e) => friends_data(&state, &cache, false, Some(e)),
+    }
+}
+
+/// "Usuń moje dane": deletes the own file from the group and switches sharing off.
+#[tauri::command]
+async fn social_delete_mine(state: State<'_, AppState>) -> Result<FriendsData, AuthError> {
+    let login = state.study.setting("github_login")?.ok_or(AuthError::NotLoggedIn)?;
+    let social = state.social.clone();
+    let who = login.clone();
+    blocking(move || {
+        use social::backend::SocialBackend;
+        let _guard = social.syncing.lock().unwrap_or_else(|e| e.into_inner());
+        let token = social.token()?;
+        social.backend(&token).delete_mine(&who)
+    })
+    .await?;
+    state.study.set_setting("share_enabled", None)?;
+    state.study.set_setting("published_at", None)?;
+    let mut cache = social::backend::Cache::load(&state.social_cache);
+    cache.friends.remove(&login);
+    let _ = cache.save(&state.social_cache);
+    friends_data(&state, &cache, false, None)
 }
 
 /// Adds a short activity line (written by the app from pl.ts) for the friends feed.
@@ -382,7 +507,13 @@ pub fn run() {
             let drafts = DraftStore::new(data.join("drafts"))?;
             let study = StudyStore::open(&data.join("study.db"), Some(&data.join("progress.json")))
                 .map_err(|e| format!("cannot open study database: {e:?}"))?;
-            app.manage(AppState { packs, study, drafts, social: std::sync::Arc::new(social::Social::default()) });
+            app.manage(AppState {
+                packs,
+                study,
+                drafts,
+                social: std::sync::Arc::new(social::Social::default()),
+                social_cache: data.join("social-cache.json"),
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -415,7 +546,10 @@ pub fn run() {
             social_set_sharing,
             social_set_name,
             social_preview,
-            social_note
+            social_note,
+            social_friends,
+            social_sync,
+            social_delete_mine
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

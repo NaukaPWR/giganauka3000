@@ -5,7 +5,7 @@ import { ErrorBox } from "./components/ErrorBox";
 import { TopBar } from "./components/TopBar";
 import { pl } from "./i18n/pl";
 import { Toasts, type Toast } from "./components/Toasts";
-import { getPack, importPack, listPacks, loadStudyState, socialNote } from "./lib/api";
+import { getPack, importPack, listPacks, loadStudyState, socialNote, socialSyncQuiet } from "./lib/api";
 import { badgeTitle } from "./lib/badges";
 import { describeError, type ErrorView } from "./lib/errors";
 import type { ExamResult, LoadedPack, PackSummary, RecordResult, StudyState } from "./lib/types";
@@ -67,6 +67,13 @@ function App() {
       setPacks([]);
       setLoadError(describeError(e));
     }
+  }, []);
+
+  // Friends: sync at start and every 15 minutes (no-op when signed out; sends only if sharing is on).
+  useEffect(() => {
+    void socialSyncQuiet("timer");
+    const t = window.setInterval(() => void socialSyncQuiet("timer"), 15 * 60 * 1000);
+    return () => window.clearInterval(t);
   }, []);
 
   useEffect(() => {

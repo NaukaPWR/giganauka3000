@@ -1,8 +1,8 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
 import { pl } from "../i18n/pl";
-import { authCancel, authLogout, authStart, authWait, socialStatus } from "../lib/api";
-import type { AuthError, DeviceCode, SocialStatus } from "../lib/types";
+import { authCancel, authLogout, authStart, authWait, socialFriends, socialStatus, socialSyncQuiet } from "../lib/api";
+import type { AuthError, DeviceCode, FriendsData, SocialStatus } from "../lib/types";
 import { SharingPanel } from "./SharingPanel";
 
 const t = pl.friends;
@@ -20,6 +20,20 @@ export function FriendsScreen() {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [data, setData] = useState<FriendsData | null>(null);
+
+  // Cached friends at once, then a fresh sync when signed in.
+  useEffect(() => {
+    if (phase.kind !== "ready") return;
+    let cancelled = false;
+    socialFriends()
+      .then((d) => !cancelled && setData(d))
+      .catch(() => {});
+    socialSyncQuiet("open").then((d) => d && !cancelled && setData(d));
+    return () => {
+      cancelled = true;
+    };
+  }, [phase.kind]);
 
   const refresh = () =>
     socialStatus()
@@ -149,7 +163,7 @@ export function FriendsScreen() {
         </section>
       )}
 
-      {phase.kind === "ready" && status?.loggedIn && <SharingPanel />}
+      {phase.kind === "ready" && status?.loggedIn && <SharingPanel data={data} onData={setData} />}
     </main>
   );
 }

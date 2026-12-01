@@ -1,5 +1,6 @@
 //! Friends: sign-in with GitHub and (later steps) shared progress summaries.
 pub mod auth;
+pub mod backend;
 pub mod config;
 pub mod summary;
 
@@ -20,6 +21,8 @@ pub struct Social {
     pub store: Box<dyn TokenStore>,
     pending: Mutex<Option<DeviceCode>>,
     cancel: AtomicBool,
+    /// Held while a sync talks to GitHub, so two syncs never overlap.
+    pub syncing: Mutex<()>,
 }
 
 #[derive(Debug, Serialize)]
@@ -42,6 +45,7 @@ impl Default for Social {
             store: Box::new(KeyringStore),
             pending: Mutex::new(None),
             cancel: AtomicBool::new(false),
+            syncing: Mutex::new(()),
         }
     }
 }
@@ -89,6 +93,16 @@ impl Social {
 
     pub fn cancel_login(&self) {
         self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// A valid access token, or `NotLoggedIn`.
+    pub fn token(&self) -> Result<String, AuthError> {
+        auth::valid_token(self.store.as_ref(), &self.agent, &self.endpoints, config::GITHUB_CLIENT_ID, now_ms())?.ok_or(AuthError::NotLoggedIn)
+    }
+
+    pub fn backend<'a>(&'a self, token: &'a str) -> backend::GitHubRepoBackend<'a> {
+        let g = config::default_group();
+        backend::GitHubRepoBackend { agent: &self.agent, endpoints: &self.endpoints, token, owner: g.owner, repo: g.repo }
     }
 
     /// Forgets the tokens on this computer (the authorization can be revoked on github.com).

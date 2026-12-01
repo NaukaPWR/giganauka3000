@@ -3,6 +3,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type {
   DayActivity,
   DeviceCode,
+  FriendsData,
   SocialSettings,
   SocialStatus,
   DraftSummary,
@@ -47,6 +48,12 @@ export const socialSetName = (name: string) => invoke<void>("social_set_name", {
 export const socialPreview = () => invoke<unknown>("social_preview");
 /** Short activity line for the friends feed (kept locally until shared). */
 export const socialNote = (text: string) => invoke<void>("social_note", { text }).catch(() => {});
+export const socialFriends = () => invoke<FriendsData>("social_friends");
+export type SyncReason = "open" | "timer" | "session" | "manual";
+export const socialSync = (reason: SyncReason) => invoke<FriendsData>("social_sync", { reason });
+/** Background sync: errors are ignored (the screen shows the cached state). */
+export const socialSyncQuiet = (reason: SyncReason) => socialSync(reason).catch(() => null);
+export const socialDeleteMine = () => invoke<FriendsData>("social_delete_mine");
 
 // Pack editor (drafts)
 export const listDrafts = () => invoke<DraftSummary[]>("list_drafts");
