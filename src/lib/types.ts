@@ -128,15 +128,68 @@ export interface LoadedPack {
 
 export type Outcome = "good" | "almost" | "bad";
 
-export interface ItemProgress {
+/** Leitner state of one question (src-tauri/src/study). */
+export interface ItemState {
+  /** 1–5 */
+  box: number;
+  /** Next review day, YYYY-MM-DD (local). */
+  due: string;
   attempts: number;
   good: number;
   lastResult: Outcome;
   lastAt: number;
 }
 
-/** pack id → item id → progress */
-export type Progress = Record<string, Record<string, ItemProgress>>;
+/** pack id → item id → state */
+export type Progress = Record<string, Record<string, ItemState>>;
+
+export interface Level {
+  level: number;
+  /** XP collected within the current level. */
+  into: number;
+  /** XP needed to finish the current level. */
+  size: number;
+}
+
+export interface Stats {
+  xp: number;
+  level: Level;
+  streak: number;
+  /** Local date, YYYY-MM-DD. */
+  today: string;
+  todayMinutes: number;
+  goalMinutes: number;
+  todayAnswers: number;
+  todayXp: number;
+}
+
+export interface Badge {
+  /** streak7, flashcards100, xp1000 or section:<pack>/<section> */
+  id: string;
+  earnedAt: number;
+}
+
+export interface StudyState {
+  items: Progress;
+  stats: Stats;
+  badges: Badge[];
+}
+
+export interface RecordResult {
+  item: ItemState;
+  xp: number;
+  levelUp: boolean;
+  stats: Stats;
+  newBadges: Badge[];
+}
+
+export interface DayActivity {
+  day: string;
+  answers: number;
+  good: number;
+  xp: number;
+  minutes: number;
+}
 
 export type IssueKind =
   | "schema"

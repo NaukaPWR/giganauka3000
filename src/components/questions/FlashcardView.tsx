@@ -10,10 +10,12 @@ interface Props {
   item: FlashcardItem;
   packDir: string;
   sectionTitle?: string;
+  /** When each rating sends the card back, e.g. "za 4 dni". */
+  rateHints?: Record<Outcome, string>;
   onRate: (o: Outcome) => void;
 }
 
-export function FlashcardView({ item, packDir, sectionTitle, onRate }: Props) {
+export function FlashcardView({ item, packDir, sectionTitle, rateHints, onRate }: Props) {
   const [flipped, setFlipped] = useState(false);
 
   useKeys((e) => {
@@ -58,7 +60,7 @@ export function FlashcardView({ item, packDir, sectionTitle, onRate }: Props) {
       </div>
       {flipped ? (
         <>
-          <RateButtons onRate={onRate} />
+          <RateButtons onRate={onRate} hints={rateHints} />
           <p className="hint hint-center">{pl.flashcards.rateHint}</p>
         </>
       ) : (

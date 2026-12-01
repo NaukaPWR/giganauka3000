@@ -1,13 +1,14 @@
 import type { CSSProperties } from "react";
 import { pl } from "../i18n/pl";
-import { mastery } from "../lib/progress";
+import { dueSummary, mastery } from "../lib/progress";
 import type { Item, LoadedPack, Progress, Section } from "../lib/types";
 
-export type StudyMode = "quiz" | "flashcards";
+export type StudyMode = "quiz" | "flashcards" | "review";
 
 interface Props {
   loaded: LoadedPack;
   progress: Progress;
+  today: string;
   onNotes: (sectionId: string) => void;
   onStudy: (mode: StudyMode, sectionId?: string) => void;
 }
@@ -39,13 +40,13 @@ export const countFlashcards = (items: Item[]) => items.filter((i) => i.type ===
 export const countQuiz = (items: Item[]) => items.filter((i) => i.type !== "flashcard").length;
 
 function sectionTag(pct: number, started: boolean): { label: string; cls: string } {
-  if (pct === 100) return { label: pl.pack.tagMastered, cls: "tag-good" };
+  if (pct >= 100) return { label: pl.pack.tagMastered, cls: "tag-good" };
   if (!started) return { label: pl.pack.tagNew, cls: "tag-neutral" };
   if (pct < 25) return { label: pl.pack.tagBehind, cls: "tag-accent" };
   return { label: `${pct}%`, cls: "tag-neutral" };
 }
 
-export function PackView({ loaded, progress, onNotes, onStudy }: Props) {
+export function PackView({ loaded, progress, today, onNotes, onStudy }: Props) {
   const { pack } = loaded;
   const packProgress = progress[pack.meta.id];
   const groups = groupSections(pack.sections);
@@ -54,6 +55,7 @@ export function PackView({ loaded, progress, onNotes, onStudy }: Props) {
   const totalPct = Math.round(total.ratio * 100);
   const quizCount = countQuiz(pack.items);
   const flashCount = countFlashcards(pack.items);
+  const review = dueSummary(pack.items, packProgress, today);
 
   return (
     <main className="screen screen-wide">
@@ -66,14 +68,18 @@ export function PackView({ loaded, progress, onNotes, onStudy }: Props) {
           {pack.meta.description && <div className="note-box">{pack.meta.description}</div>}
         </div>
         <div className="hero-actions">
-          <button type="button" className="btn btn-primary btn-block btn-lg" disabled={!quizCount} onClick={() => onStudy("quiz")}>
-            <span>{pl.pack.quizAll}</span>
-            <span className="count-badge">{quizCount}</span>
+          <button type="button" className="btn btn-primary btn-block btn-lg" disabled={!review.session} onClick={() => onStudy("review")}>
+            <span>{review.session ? pl.pack.review : pl.pack.reviewDone}</span>
+            {review.session > 0 && <span className="count-badge">{review.session}</span>}
           </button>
-          <button type="button" className="btn btn-outline btn-block" disabled={!flashCount} onClick={() => onStudy("flashcards")}>
-            <span>{pl.pack.flashcardsAll}</span>
-            <span className="count-badge count-badge-muted">{flashCount}</span>
-          </button>
+          <div className="btn-pair">
+            <button type="button" className="btn btn-outline" disabled={!quizCount} onClick={() => onStudy("quiz")}>
+              {pl.pack.quizAll}
+            </button>
+            <button type="button" className="btn btn-outline" disabled={!flashCount} onClick={() => onStudy("flashcards")}>
+              {pl.pack.flashcardsAll}
+            </button>
+          </div>
           <div className="goal-row goal-row-spaced">
             <span>{pl.pack.mastered}</span>
             <span>{totalPct}%</span>

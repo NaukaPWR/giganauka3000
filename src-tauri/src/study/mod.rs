@@ -1,0 +1,486 @@
+//! Learning progress in a local SQLite database: Leitner boxes per question, answer history
+//! (for XP, streak, study time and statistics) and earned badges.
+//! Replaces the M1 `progress.json`, which is imported once and renamed to `progress.json.migrated`.
+
+pub mod rules;
+
+use crate::packs::PackError;
+use chrono::{DateTime, Local, NaiveDate};
+use rules::{Card, Level, Outcome};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+use std::sync::Mutex;
+
+/// Daily goal in minutes (the mockups' "Cel dnia").
+pub const GOAL_MINUTES: u32 = 20;
+
+const SCHEMA_VERSION: i64 = 1;
+const DATE_FMT: &str = "%Y-%m-%d";
+
+impl From<rusqlite::Error> for PackError {
+    fn from(e: rusqlite::Error) -> Self {
+        PackError::Io { detail: e.to_string() }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemState {
+    #[serde(rename = "box")]
+    pub leitner_box: u8,
+    /// Next review day, `YYYY-MM-DD` (local time).
+    pub due: String,
+    pub attempts: u32,
+    pub good: u32,
+    pub last_result: Outcome,
+    /// Unix time in milliseconds.
+    pub last_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Stats {
+    pub xp: u64,
+    pub level: Level,
+    pub streak: u32,
+    /// Local date the numbers below refer to, `YYYY-MM-DD`.
+    pub today: String,
+    pub today_minutes: u32,
+    pub goal_minutes: u32,
+    pub today_answers: u32,
+    pub today_xp: u64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Badge {
+    /// `streak7`, `flashcards100`, `xp1000` or `section:<pack>/<section>`.
+    pub id: String,
+    pub earned_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudyState {
+    /// pack id → item id → state
+    pub items: BTreeMap<String, BTreeMap<String, ItemState>>,
+    pub stats: Stats,
+    pub badges: Vec<Badge>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordResult {
+    pub item: ItemState,
+    pub xp: u32,
+    pub level_up: bool,
+    pub stats: Stats,
+    pub new_badges: Vec<Badge>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DayActivity {
+    pub day: String,
+    pub answers: u32,
+    pub good: u32,
+    pub xp: u64,
+    pub minutes: u32,
+}
+
+/// What the store needs to know about the answered question (taken from the pack, not the UI).
+pub struct AnsweredItem<'a> {
+    pub pack_id: &'a str,
+    pub item_id: &'a str,
+    pub item_type: &'a str,
+    pub difficulty: Option<u8>,
+    pub section_id: &'a str,
+    /// All question ids of the item's section, for the "section mastered" badge.
+    pub section_items: &'a [String],
+}
+
+pub struct StudyStore {
+    conn: Mutex<Connection>,
+}
+
+fn fmt_day(d: NaiveDate) -> String {
+    d.format(DATE_FMT).to_string()
+}
+
+fn parse_day(s: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(s, DATE_FMT).ok()
+}
+
+fn local_day(ms: i64) -> NaiveDate {
+    DateTime::from_timestamp_millis(ms)
+        .map(|t| t.with_timezone(&Local).date_naive())
+        .unwrap_or_else(|| Local::now().date_naive())
+}
+
+impl StudyStore {
+    /// Opens (or creates) the database. If `legacy_json` exists and was never imported,
+    /// its progress is imported and the file renamed to `*.migrated`.
+    pub fn open(db_path: &Path, legacy_json: Option<&Path>) -> Result<Self, PackError> {
+        let mut conn = Connection::open(db_path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        init_schema(&conn)?;
+        if let Some(json) = legacy_json {
+            import_legacy(&mut conn, json)?;
+        }
+        Ok(Self { conn: Mutex::new(conn) })
+    }
+
+    fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn state(&self, today: NaiveDate) -> Result<StudyState, PackError> {
+        let conn = self.conn();
+        let mut items: BTreeMap<String, BTreeMap<String, ItemState>> = BTreeMap::new();
+        let mut stmt = conn.prepare("SELECT pack_id, item_id, box, due, attempts, good, last_result, last_at FROM items")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, row_to_state(r, 2)?))
+        })?;
+        for row in rows {
+            let (pack, item, state) = row?;
+            items.entry(pack).or_default().insert(item, state);
+        }
+        Ok(StudyState { items, stats: stats(&conn, today)?, badges: badges(&conn)? })
+    }
+
+    pub fn record(&self, item: &AnsweredItem, outcome: Outcome, combo: u32, at_ms: i64, today: NaiveDate) -> Result<RecordResult, PackError> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let level_before = level_of(&tx)?;
+
+        let prev: Option<ItemState> = tx
+            .query_row(
+                "SELECT box, due, attempts, good, last_result, last_at FROM items WHERE pack_id = ?1 AND item_id = ?2",
+                params![item.pack_id, item.item_id],
+                |r| row_to_state(r, 0),
+            )
+            .optional()?;
+        let prev_card = prev.as_ref().and_then(|s| Some(Card { leitner_box: s.leitner_box, due: parse_day(&s.due)? }));
+        let card = rules::schedule(prev_card, outcome, today);
+        let state = ItemState {
+            leitner_box: card.leitner_box,
+            due: fmt_day(card.due),
+            attempts: prev.as_ref().map_or(0, |p| p.attempts) + 1,
+            good: prev.as_ref().map_or(0, |p| p.good) + u32::from(outcome == Outcome::Good),
+            last_result: outcome,
+            last_at: at_ms,
+        };
+        tx.execute(
+            "INSERT INTO items (pack_id, item_id, box, due, attempts, good, last_result, last_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT (pack_id, item_id) DO UPDATE SET
+               box = excluded.box, due = excluded.due, attempts = excluded.attempts, good = excluded.good,
+               last_result = excluded.last_result, last_at = excluded.last_at",
+            params![item.pack_id, item.item_id, state.leitner_box, state.due, state.attempts, state.good, outcome.as_str(), at_ms],
+        )?;
+
+        let xp = rules::answer_xp(item.item_type, item.difficulty, outcome, combo);
+        tx.execute(
+            "INSERT INTO answers (pack_id, item_id, item_type, outcome, at, day, xp) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![item.pack_id, item.item_id, item.item_type, outcome.as_str(), at_ms, fmt_day(today), xp],
+        )?;
+
+        let stats = stats(&tx, today)?;
+        let new_badges = award_badges(&tx, item, &stats, at_ms)?;
+        tx.commit()?;
+        Ok(RecordResult { item: state, xp, level_up: stats.level.level > level_before, stats, new_badges })
+    }
+
+    /// Per-day activity for the last `days` days, oldest first (days without answers included).
+    pub fn activity(&self, days: u32, today: NaiveDate) -> Result<Vec<DayActivity>, PackError> {
+        let conn = self.conn();
+        let start = today - chrono::Days::new(u64::from(days.max(1) - 1));
+        let mut by_day: BTreeMap<String, (u32, u32, u64, Vec<i64>)> = BTreeMap::new();
+        let mut stmt = conn.prepare("SELECT day, outcome, xp, at FROM answers WHERE day >= ?1 AND day <= ?2")?;
+        let rows = stmt.query_map(params![fmt_day(start), fmt_day(today)], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
+        })?;
+        for row in rows {
+            let (day, outcome, xp, at) = row?;
+            let e = by_day.entry(day).or_default();
+            e.0 += 1;
+            e.1 += u32::from(outcome == "good");
+            e.2 += u64::try_from(xp).unwrap_or(0);
+            e.3.push(at);
+        }
+        Ok(start
+            .iter_days()
+            .take_while(|d| *d <= today)
+            .map(|d| {
+                let key = fmt_day(d);
+                let (answers, good, xp, times) = by_day.remove(&key).unwrap_or_default();
+                DayActivity { day: key, answers, good, xp, minutes: (rules::active_seconds(&times) / 60) as u32 }
+            })
+            .collect())
+    }
+}
+
+fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS items (
+           pack_id TEXT NOT NULL,
+           item_id TEXT NOT NULL,
+           box INTEGER NOT NULL CHECK (box BETWEEN 1 AND 5),
+           due TEXT NOT NULL,
+           attempts INTEGER NOT NULL,
+           good INTEGER NOT NULL,
+           last_result TEXT NOT NULL,
+           last_at INTEGER NOT NULL,
+           PRIMARY KEY (pack_id, item_id)
+         );
+         CREATE TABLE IF NOT EXISTS answers (
+           id INTEGER PRIMARY KEY,
+           pack_id TEXT NOT NULL,
+           item_id TEXT NOT NULL,
+           item_type TEXT NOT NULL,
+           outcome TEXT NOT NULL,
+           at INTEGER NOT NULL,
+           day TEXT NOT NULL,
+           xp INTEGER NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS answers_day ON answers (day);
+         CREATE TABLE IF NOT EXISTS badges (id TEXT PRIMARY KEY, earned_at INTEGER NOT NULL);",
+    )?;
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES ('schema_version', ?1) ON CONFLICT (key) DO NOTHING",
+        params![SCHEMA_VERSION.to_string()],
+    )?;
+    Ok(())
+}
+
+fn row_to_state(r: &rusqlite::Row, first: usize) -> rusqlite::Result<ItemState> {
+    let last: String = r.get(first + 4)?;
+    Ok(ItemState {
+        leitner_box: r.get(first)?,
+        due: r.get(first + 1)?,
+        attempts: r.get(first + 2)?,
+        good: r.get(first + 3)?,
+        last_result: Outcome::parse(&last).unwrap_or(Outcome::Bad),
+        last_at: r.get(first + 5)?,
+    })
+}
+
+fn total_xp(conn: &Connection) -> rusqlite::Result<u64> {
+    let xp: i64 = conn.query_row("SELECT COALESCE(SUM(xp), 0) FROM answers", [], |r| r.get(0))?;
+    Ok(u64::try_from(xp).unwrap_or(0))
+}
+
+fn level_of(conn: &Connection) -> rusqlite::Result<u32> {
+    Ok(rules::level_for(total_xp(conn)?).level)
+}
+
+fn stats(conn: &Connection, today: NaiveDate) -> rusqlite::Result<Stats> {
+    let xp = total_xp(conn)?;
+    let mut stmt = conn.prepare("SELECT DISTINCT day FROM answers")?;
+    let days: BTreeSet<NaiveDate> = stmt
+        .query_map([], |r| r.get::<_, String>(0))?
+        .filter_map(|d| d.ok().and_then(|d| parse_day(&d)))
+        .collect();
+    let mut stmt = conn.prepare("SELECT at, xp FROM answers WHERE day = ?1")?;
+    let today_rows: Vec<(i64, i64)> = stmt
+        .query_map(params![fmt_day(today)], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let times: Vec<i64> = today_rows.iter().map(|(t, _)| *t).collect();
+    Ok(Stats {
+        xp,
+        level: rules::level_for(xp),
+        streak: rules::streak(&days, today),
+        today: fmt_day(today),
+        today_minutes: (rules::active_seconds(&times) / 60) as u32,
+        goal_minutes: GOAL_MINUTES,
+        today_answers: today_rows.len() as u32,
+        today_xp: today_rows.iter().map(|(_, x)| u64::try_from(*x).unwrap_or(0)).sum(),
+    })
+}
+
+fn badges(conn: &Connection) -> rusqlite::Result<Vec<Badge>> {
+    let mut stmt = conn.prepare("SELECT id, earned_at FROM badges ORDER BY earned_at, id")?;
+    stmt.query_map([], |r| Ok(Badge { id: r.get(0)?, earned_at: r.get(1)? }))?.collect()
+}
+
+/// Checks badge conditions after an answer and stores the ones earned now.
+fn award_badges(conn: &Connection, item: &AnsweredItem, stats: &Stats, at_ms: i64) -> rusqlite::Result<Vec<Badge>> {
+    let mut candidates: Vec<String> = Vec::new();
+    if stats.streak >= 7 {
+        candidates.push("streak7".into());
+    }
+    if stats.xp >= 1000 {
+        candidates.push("xp1000".into());
+    }
+    if item.item_type == "flashcard" {
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM answers WHERE item_type = 'flashcard'", [], |r| r.get(0))?;
+        if n >= 100 {
+            candidates.push("flashcards100".into());
+        }
+    }
+    if !item.section_items.is_empty() {
+        let mut stmt = conn.prepare("SELECT box FROM items WHERE pack_id = ?1 AND item_id = ?2")?;
+        let mut all_top = true;
+        for id in item.section_items {
+            let b: Option<u8> = stmt.query_row(params![item.pack_id, id], |r| r.get(0)).optional()?;
+            if b != Some(rules::MAX_BOX) {
+                all_top = false;
+                break;
+            }
+        }
+        if all_top {
+            candidates.push(format!("section:{}/{}", item.pack_id, item.section_id));
+        }
+    }
+    let mut earned = Vec::new();
+    for id in candidates {
+        let inserted = conn.execute("INSERT INTO badges (id, earned_at) VALUES (?1, ?2) ON CONFLICT (id) DO NOTHING", params![id, at_ms])?;
+        if inserted > 0 {
+            earned.push(Badge { id, earned_at: at_ms });
+        }
+    }
+    Ok(earned)
+}
+
+// ------------------------------------------------------------------ M1 progress.json import
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyItem {
+    attempts: u32,
+    good: u32,
+    last_result: Outcome,
+    last_at: i64,
+}
+
+#[derive(Deserialize)]
+struct LegacyFile {
+    packs: BTreeMap<String, BTreeMap<String, LegacyItem>>,
+}
+
+/// Imports M1 progress once: last answer good → box 2, otherwise box 1; due from the last answer day.
+/// No answer history existed, so no XP is granted for it.
+fn import_legacy(conn: &mut Connection, json: &Path) -> Result<(), PackError> {
+    if !json.exists() {
+        return Ok(());
+    }
+    let done: Option<String> = conn
+        .query_row("SELECT value FROM meta WHERE key = 'legacy_imported'", [], |r| r.get(0))
+        .optional()?;
+    if done.is_some() {
+        return Ok(());
+    }
+    let Ok(file) = serde_json::from_slice::<LegacyFile>(&fs::read(json)?) else {
+        // Unreadable legacy file: leave it in place for inspection, start fresh.
+        return Ok(());
+    };
+    let tx = conn.transaction()?;
+    for (pack, items) in &file.packs {
+        for (item, p) in items {
+            let day = local_day(p.last_at);
+            let leitner_box: u8 = if p.last_result == Outcome::Good { 2 } else { 1 };
+            let due = day + chrono::Days::new(rules::interval(leitner_box));
+            tx.execute(
+                "INSERT INTO items (pack_id, item_id, box, due, attempts, good, last_result, last_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT (pack_id, item_id) DO NOTHING",
+                params![pack, item, leitner_box, fmt_day(due), p.attempts, p.good, p.last_result.as_str(), p.last_at],
+            )?;
+        }
+    }
+    tx.execute("INSERT INTO meta (key, value) VALUES ('legacy_imported', '1') ON CONFLICT (key) DO NOTHING", [])?;
+    tx.commit()?;
+    let _ = fs::rename(json, json.with_extension("json.migrated"));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(s: &str) -> NaiveDate {
+        parse_day(s).unwrap()
+    }
+
+    fn item<'a>(id: &'a str, item_type: &'a str, section: &'a [String]) -> AnsweredItem<'a> {
+        AnsweredItem { pack_id: "p", item_id: id, item_type, difficulty: None, section_id: "s", section_items: section }
+    }
+
+    #[test]
+    fn records_answers_and_reports_state() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = StudyStore::open(&tmp.path().join("study.db"), None).unwrap();
+        let today = d("2026-12-01");
+        let sec = vec!["q1".to_string(), "q2".to_string()];
+
+        let r = store.record(&item("q1", "mcq", &sec), Outcome::Good, 0, 1_000, today).unwrap();
+        assert_eq!((r.item.leitner_box, r.item.due.as_str(), r.xp), (2, "2026-12-03", 10));
+        assert_eq!((r.stats.streak, r.stats.today_answers, r.stats.xp), (1, 1, 10));
+        let r = store.record(&item("q2", "flashcard", &sec), Outcome::Bad, 1, 31_000, today).unwrap();
+        assert_eq!((r.item.leitner_box, r.xp), (1, 0));
+        assert_eq!(r.stats.today_minutes, 1); // 30 s + 30 s
+
+        // Reopening keeps everything.
+        drop(store);
+        let store = StudyStore::open(&tmp.path().join("study.db"), None).unwrap();
+        let state = store.state(today).unwrap();
+        assert_eq!(state.items["p"]["q1"].attempts, 1);
+        assert_eq!(state.items["p"]["q2"].last_result, Outcome::Bad);
+        assert_eq!(state.stats.xp, 10);
+
+        let act = store.activity(3, today).unwrap();
+        assert_eq!(act.len(), 3);
+        assert_eq!(act[2], DayActivity { day: "2026-12-01".into(), answers: 2, good: 1, xp: 10, minutes: 1 });
+        assert_eq!(act[0].answers, 0);
+    }
+
+    #[test]
+    fn awards_section_badge_once_when_all_items_reach_box_five() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = StudyStore::open(&tmp.path().join("study.db"), None).unwrap();
+        let sec = vec!["q1".to_string()];
+        let mut day = d("2026-12-01");
+        let mut earned = Vec::new();
+        // Box 1→2→3→4→5 needs four correct answers on due days.
+        for _ in 0..4 {
+            let r = store.record(&item("q1", "mcq", &sec), Outcome::Good, 0, 0, day).unwrap();
+            earned.extend(r.new_badges);
+            day = parse_day(&r.item.due).unwrap();
+        }
+        assert_eq!(earned.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), vec!["section:p/s"]);
+        let again = store.record(&item("q1", "mcq", &sec), Outcome::Good, 0, 0, day).unwrap();
+        assert!(again.new_badges.is_empty());
+    }
+
+    #[test]
+    fn imports_m1_progress_json_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let json = tmp.path().join("progress.json");
+        fs::write(
+            &json,
+            r#"{"version":1,"packs":{"p":{
+                "q1":{"attempts":3,"good":2,"lastResult":"good","lastAt":1764583200000},
+                "q2":{"attempts":1,"good":0,"lastResult":"bad","lastAt":1764583200000}}}}"#,
+        )
+        .unwrap();
+        let db = tmp.path().join("study.db");
+        let store = StudyStore::open(&db, Some(&json)).unwrap();
+        let state = store.state(d("2026-12-10")).unwrap();
+        assert_eq!(state.items["p"]["q1"].leitner_box, 2);
+        assert_eq!(state.items["p"]["q1"].attempts, 3);
+        assert_eq!(state.items["p"]["q2"].leitner_box, 1);
+        assert_eq!(state.stats.xp, 0);
+        assert!(!json.exists());
+        assert!(tmp.path().join("progress.json.migrated").exists());
+
+        // A later progress.json (e.g. restored by hand) is not imported again.
+        fs::write(&json, r#"{"version":1,"packs":{"p":{"q3":{"attempts":1,"good":1,"lastResult":"good","lastAt":0}}}}"#).unwrap();
+        drop(store);
+        let store = StudyStore::open(&db, Some(&json)).unwrap();
+        assert!(!store.state(d("2026-12-10")).unwrap().items["p"].contains_key("q3"));
+    }
+}

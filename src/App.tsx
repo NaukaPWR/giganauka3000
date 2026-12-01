@@ -4,17 +4,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorBox } from "./components/ErrorBox";
 import { TopBar } from "./components/TopBar";
 import { pl } from "./i18n/pl";
-import { getPack, importPack, listPacks, loadProgress } from "./lib/api";
+import { Toasts, type Toast } from "./components/Toasts";
+import { getPack, importPack, listPacks, loadStudyState } from "./lib/api";
+import { badgeTitle } from "./lib/badges";
 import { describeError, type ErrorView } from "./lib/errors";
-import type { ItemProgress, LoadedPack, PackSummary, Progress } from "./lib/types";
+import type { LoadedPack, PackSummary, RecordResult, StudyState } from "./lib/types";
 import { Library, type ImportState } from "./screens/Library";
 import { Notes } from "./screens/Notes";
 import { PackView, type StudyMode } from "./screens/PackView";
+import { StatsScreen } from "./screens/StatsScreen";
 import { Study } from "./screens/Study";
 import "./App.css";
 
 export type Route =
   | { name: "library" }
+  | { name: "stats" }
   | { name: "pack"; packId: string }
   | { name: "notes"; packId: string; sectionId: string }
   | { name: "study"; packId: string; mode: StudyMode; sectionId?: string; itemIds?: string[]; session: number };
@@ -25,13 +29,14 @@ function App() {
   const [route, setRoute] = useState<Route>({ name: "library" });
   const [packs, setPacks] = useState<PackSummary[] | null>(null);
   const [loadError, setLoadError] = useState<ErrorView | null>(null);
-  const [progress, setProgress] = useState<Progress>({});
+  const [study, setStudy] = useState<StudyState | null>(null);
+  const [toasts, setToasts] = useState<Toast[]>([]);
   const [importState, setImportState] = useState<ImportState>(IDLE_IMPORT);
   const [dragging, setDragging] = useState(false);
   const [loaded, setLoaded] = useState<LoadedPack | null>(null);
   const [packError, setPackError] = useState<ErrorView | null>(null);
 
-  const packId = route.name === "library" ? null : route.packId;
+  const packId = route.name === "library" || route.name === "stats" ? null : route.packId;
 
   // Load the pack whenever a screen needs one; re-read after an import replaced it.
   useEffect(() => {
@@ -58,9 +63,9 @@ function App() {
 
   useEffect(() => {
     void refreshPacks();
-    loadProgress()
-      .then(setProgress)
-      .catch((e) => console.error("load_progress failed", e));
+    loadStudyState()
+      .then(setStudy)
+      .catch((e) => console.error("load_study_state failed", e));
   }, [refreshPacks]);
 
   const importFiles = useCallback(
@@ -124,10 +129,27 @@ function App() {
     if (selected) await importFiles(Array.isArray(selected) ? selected : [selected]);
   }
 
-  /** Called by study screens after each saved answer so progress bars stay current. */
-  const onProgress = useCallback((packId: string, itemId: string, p: ItemProgress) => {
-    setProgress((prev) => ({ ...prev, [packId]: { ...prev[packId], [itemId]: p } }));
+  /** Called by study screens after each saved answer so boxes, XP and badges stay current. */
+  const onRecorded = useCallback((packId: string, itemId: string, r: RecordResult) => {
+    setStudy((prev) =>
+      prev
+        ? {
+            items: { ...prev.items, [packId]: { ...prev.items[packId], [itemId]: r.item } },
+            stats: r.stats,
+            badges: [...prev.badges, ...r.newBadges],
+          }
+        : prev,
+    );
+    const fresh: Toast[] = [];
+    if (r.levelUp) fresh.push({ id: `level-${r.stats.level.level}`, kind: "level", text: pl.toast.levelUp(r.stats.level.level) });
+    for (const b of r.newBadges) fresh.push({ id: `badge-${b.id}`, kind: "badge", text: pl.toast.badge(badgeTitle(b.id)) });
+    if (fresh.length) setToasts((prev) => [...prev, ...fresh]);
   }, []);
+
+  const progress = study?.items ?? {};
+  const today = study?.stats.today ?? new Date().toISOString().slice(0, 10);
+  const startStudy = (packId: string, mode: StudyMode, sectionId?: string) =>
+    setRoute({ name: "study", packId, mode, sectionId, session: Date.now() });
 
   let screen;
   switch (route.name) {
@@ -137,12 +159,19 @@ function App() {
           packs={packs}
           loadError={loadError}
           progress={progress}
+          stats={study?.stats ?? null}
+          badges={study?.badges ?? []}
+          today={today}
           importState={importState}
           onImportClick={() => void onImportClick()}
           onDismissError={() => setImportState(IDLE_IMPORT)}
           onOpenPack={(packId) => setRoute({ name: "pack", packId })}
+          onReview={(packId) => startStudy(packId, "review")}
         />
       );
+      break;
+    case "stats":
+      screen = <StatsScreen packs={packs ?? []} study={study} />;
       break;
     default: {
       const current = loaded && loaded.pack.meta.id === route.packId ? loaded : null;
@@ -159,8 +188,9 @@ function App() {
           <PackView
             loaded={current}
             progress={progress}
+            today={today}
             onNotes={(sectionId) => setRoute({ name: "notes", packId: route.packId, sectionId })}
-            onStudy={(mode, sectionId) => setRoute({ name: "study", packId: route.packId, mode, sectionId, session: Date.now() })}
+            onStudy={(mode, sectionId) => startStudy(route.packId, mode, sectionId)}
           />
         );
       } else if (route.name === "notes") {
@@ -170,7 +200,7 @@ function App() {
             loaded={current}
             sectionId={route.sectionId}
             onOpenSection={(sectionId) => setRoute({ name: "notes", packId: route.packId, sectionId })}
-            onStudy={(mode, sectionId) => setRoute({ name: "study", packId: route.packId, mode, sectionId, session: Date.now() })}
+            onStudy={(mode, sectionId) => startStudy(route.packId, mode, sectionId)}
           />
         );
       } else {
@@ -181,7 +211,9 @@ function App() {
             mode={route.mode}
             sectionId={route.sectionId}
             itemIds={route.itemIds}
-            onRecorded={onProgress}
+            progress={progress[route.packId]}
+            today={today}
+            onRecorded={onRecorded}
             onRestart={(itemIds) => setRoute({ ...route, itemIds, session: Date.now() })}
             onBack={() => setRoute({ name: "pack", packId: route.packId })}
           />
@@ -191,18 +223,26 @@ function App() {
   }
 
   const backTarget: Route | null =
-    route.name === "library" ? null : route.name === "pack" ? { name: "library" } : { name: "pack", packId: route.packId };
+    route.name === "library" || route.name === "stats"
+      ? null
+      : route.name === "pack"
+        ? { name: "library" }
+        : { name: "pack", packId: route.packId };
 
   return (
     <div className="app">
       {/* Study screens have their own header (close button + progress), as in the mockups. */}
       {route.name !== "study" && (
         <TopBar
+          stats={study?.stats ?? null}
+          nav={backTarget ? undefined : route.name === "stats" ? "stats" : "library"}
+          onNavigate={(to) => setRoute(to === "stats" ? { name: "stats" } : { name: "library" })}
           onBack={backTarget ? () => setRoute(backTarget) : undefined}
           backLabel={backTarget?.name === "library" ? pl.topBar.backToLibrary : loaded?.pack.meta.title}
         />
       )}
       {screen}
+      <Toasts toasts={toasts} onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
       {dragging && (
         <div className="drop-overlay" aria-hidden="true">
           <div className="drop-overlay-inner">{pl.library.dropHint}</div>

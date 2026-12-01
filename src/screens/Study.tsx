@@ -8,9 +8,10 @@ import { NumericQuestion } from "../components/questions/NumericQuestion";
 import { OpenQuestion } from "../components/questions/OpenQuestion";
 import { OrderQuestion } from "../components/questions/OrderQuestion";
 import { pl } from "../i18n/pl";
-import { packFileUrl, recordResult } from "../lib/api";
+import { packFileUrl, recordAnswer } from "../lib/api";
+import { boxCounts, daysBetween, previewDue, reviewQueue } from "../lib/progress";
 import { shuffled } from "../lib/random";
-import { SUPPORTED_TYPES, type Item, type ItemProgress, type LoadedPack, type Outcome } from "../lib/types";
+import { SUPPORTED_TYPES, type Item, type ItemState, type LoadedPack, type Outcome, type RecordResult } from "../lib/types";
 import { isInteractive, useKeys } from "../lib/useKeys";
 import type { StudyMode } from "./PackView";
 import { Summary, type SessionResult } from "./Summary";
@@ -21,7 +22,10 @@ interface Props {
   sectionId?: string;
   /** Restrict the session to these items (e.g. "repeat wrong answers"). */
   itemIds?: string[];
-  onRecorded: (packId: string, itemId: string, p: ItemProgress) => void;
+  /** Leitner state of this pack's questions (kept current by App). */
+  progress: Record<string, ItemState> | undefined;
+  today: string;
+  onRecorded: (packId: string, itemId: string, r: RecordResult) => void;
   onRestart: (itemIds?: string[]) => void;
   onBack: () => void;
 }
@@ -32,18 +36,41 @@ function selectItems(items: Item[], mode: StudyMode, sectionId?: string, itemIds
     (it) =>
       (!sectionId || it.section === sectionId) &&
       (ids ? ids.has(it.id) : true) &&
-      (mode === "flashcards" ? it.type === "flashcard" : it.type !== "flashcard"),
+      (mode === "review" || (mode === "flashcards" ? it.type === "flashcard" : it.type !== "flashcard")),
   );
 }
 
-export function Study({ loaded, mode, sectionId, itemIds, onRecorded, onRestart, onBack }: Props) {
+function buildQueue(items: Item[], mode: StudyMode, progress: Record<string, ItemState> | undefined, today: string, sectionId?: string, itemIds?: string[]): Item[] {
+  // "Repeat wrong ones" in review mode replays exactly those questions, due or not.
+  if (mode === "review" && !itemIds) {
+    return reviewQueue(items.filter((it) => !sectionId || it.section === sectionId), progress, today);
+  }
+  return shuffled(selectItems(items, mode, sectionId, itemIds));
+}
+
+/** Correct answers in a row at the end of the session so far (skips do not break it). */
+function goodInARow(results: SessionResult[]): number {
+  let n = 0;
+  for (let i = results.length - 1; i >= 0; i--) {
+    if (results[i].outcome === "skipped") continue;
+    if (results[i].outcome !== "good") break;
+    n++;
+  }
+  return n;
+}
+
+export function Study({ loaded, mode, sectionId, itemIds, progress, today, onRecorded, onRestart, onBack }: Props) {
   const { pack, dir } = loaded;
-  const [queue] = useState(() => shuffled(selectItems(pack.items, mode, sectionId, itemIds)));
+  const [queue] = useState(() => buildQueue(pack.items, mode, progress, today, sectionId, itemIds));
+  const [records, setRecords] = useState<Record<number, RecordResult>>({});
   const [index, setIndex] = useState(0);
   const [results, setResults] = useState<SessionResult[]>([]);
   const [finished, setFinished] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const answeredRef = useRef<number | null>(null);
+  // When the current question was answered; the Enter that submits an answer must not also
+  // activate the auto-focused "Dalej" button that appears in its place.
+  const answeredAtRef = useRef(0);
 
   const item = queue[index] as Item | undefined;
   const current = results.find((r) => r.itemId === item?.id && r.index === index);
@@ -52,11 +79,17 @@ export function Study({ loaded, mode, sectionId, itemIds, onRecorded, onRestart,
   function answer(outcome: Outcome) {
     if (!item || answeredRef.current === index) return;
     answeredRef.current = index;
+    answeredAtRef.current = performance.now();
+    const at = index;
+    const combo = goodInARow(results);
     setResults((prev) => [...prev, { index, itemId: item.id, outcome }]);
-    recordResult(pack.meta.id, item.id, outcome)
-      .then((p) => onRecorded(pack.meta.id, item.id, p))
+    recordAnswer(pack.meta.id, item.id, outcome, combo)
+      .then((r) => {
+        setRecords((prev) => ({ ...prev, [at]: r }));
+        onRecorded(pack.meta.id, item.id, r);
+      })
       .catch((e) => {
-        console.error("record_result failed", e);
+        console.error("record_answer failed", e);
         setSaveFailed(true);
       });
   }
@@ -64,6 +97,12 @@ export function Study({ loaded, mode, sectionId, itemIds, onRecorded, onRestart,
   function next() {
     if (index + 1 >= queue.length) setFinished(true);
     else setIndex(index + 1);
+  }
+
+  /** "Dalej" after feedback; ignores the keypress that submitted the answer. */
+  function advance() {
+    if (performance.now() - answeredAtRef.current < 300) return;
+    next();
   }
 
   function skip() {
@@ -80,7 +119,7 @@ export function Study({ loaded, mode, sectionId, itemIds, onRecorded, onRestart,
   useKeys((e) => {
     if (finished || isInteractive(e.target) || e.key !== "Enter") return;
     if (answered) {
-      next();
+      advance();
       return true;
     }
     if (item && !SUPPORTED_TYPES.has(item.type)) {
@@ -106,6 +145,7 @@ export function Study({ loaded, mode, sectionId, itemIds, onRecorded, onRestart,
     return (
       <Summary
         results={results}
+        records={Object.values(records)}
         onRetryWrong={(ids) => onRestart(ids)}
         onAgain={() => onRestart(itemIds)}
         onBack={onBack}
@@ -118,20 +158,29 @@ export function Study({ loaded, mode, sectionId, itemIds, onRecorded, onRestart,
   const pct = Math.round((index / queue.length) * 100);
   const scope = sectionId ? section?.title : pack.meta.title;
 
-  // Correct answers in a row in this session (shown as a small encouragement).
-  let inARow = 0;
-  for (let i = results.length - 1; i >= 0 && results[i].outcome === "good"; i--) inARow++;
-
+  const inARow = goodInARow(results);
   const rated = results.filter((r) => r.outcome !== "skipped");
   const known = rated.filter((r) => r.outcome === "good").length;
+  const sessionXp = Object.values(records).reduce((n, r) => n + r.xp, 0);
+  const record = records[index];
+  const itemState = progress?.[item.id];
+  const rateHints = {
+    bad: pl.study.dueHint(previewDue(itemState, "bad", today)),
+    almost: pl.study.dueHint(previewDue(itemState, "almost", today)),
+    good: pl.study.dueHint(previewDue(itemState, "good", today)),
+  };
+  const boxes = boxCounts(queue, progress);
+  const maxBox = Math.max(1, ...boxes.boxes);
+  const wide = mode === "flashcards" || item.type === "flashcard";
+  const title = mode === "review" ? pl.study.reviewTitle : mode === "flashcards" ? scope : null;
 
   return (
-    <main className={mode === "flashcards" ? "study study-wide" : "study"}>
+    <main className={wide ? "study study-wide" : "study"}>
       <header className="study-head">
         <button type="button" className="icon-btn" onClick={() => setFinished(true)} aria-label={pl.study.finish} title={pl.study.finish}>
           <CloseIcon />
         </button>
-        {mode === "flashcards" && scope && <span className="study-title">{scope}</span>}
+        {title && <span className="study-title">{title}</span>}
         <div className="track track-lg track-xp" aria-hidden="true">
           <div className="track-fill" style={{ width: `${pct}%` }} />
         </div>
@@ -146,25 +195,33 @@ export function Study({ loaded, mode, sectionId, itemIds, onRecorded, onRestart,
       {item.type === "flashcard" ? (
         <div className="flash-layout">
           <section className="flash-main">
-            <FlashcardView key={`${index}-${item.id}`} item={item} packDir={dir} sectionTitle={section?.title} onRate={rateFlashcard} />
+            <FlashcardView
+              key={`${index}-${item.id}`}
+              item={item}
+              packDir={dir}
+              sectionTitle={section?.title}
+              rateHints={rateHints}
+              onRate={rateFlashcard}
+            />
           </section>
           <aside className="flash-aside">
             <div className="side-card">
               <div className="side-card-title">{known >= rated.length / 2 && rated.length > 0 ? pl.flashcards.sessionGreat : pl.flashcards.sessionStart}</div>
               <p className="muted">{rated.length ? pl.flashcards.sessionText(known, rated.length) : pl.flashcards.sessionFirst}</p>
+              {sessionXp > 0 && <span className="tag tag-xp side-card-xp">{pl.flashcards.sessionXp(sessionXp)}</span>}
             </div>
-            <div className="side-card boxes-card" title={pl.flashcards.boxesSoon}>
+            <div className="side-card boxes-card">
               <div className="side-card-label">{pl.flashcards.boxesTitle}</div>
-              <div className="boxes" aria-hidden="true">
-                {[1, 2, 3, 4, 5].map((b) => (
-                  <div key={b} className={`box box-${b}`} />
+              <div className="boxes">
+                {boxes.boxes.map((n, i) => (
+                  <div key={i} className={`box box-${i + 1}`} style={{ height: `${Math.max(6, (n / maxBox) * 100)}%` }} title={`${pl.stats.box(i + 1)}: ${n}`} />
                 ))}
               </div>
               <div className="boxes-legend">
                 <span>{pl.flashcards.boxesFresh}</span>
                 <span>{pl.flashcards.boxesSolid}</span>
               </div>
-              <p className="hint">{pl.flashcards.boxesSoon}</p>
+              {boxes.fresh > 0 && <p className="hint">{pl.flashcards.boxesNew(boxes.fresh)}</p>}
             </div>
           </aside>
         </div>
@@ -211,6 +268,12 @@ export function Study({ loaded, mode, sectionId, itemIds, onRecorded, onRestart,
                 <p className="feedback-title">
                   {answered === "good" ? pl.quiz.correct : answered === "almost" ? pl.quiz.almost : pl.quiz.wrong}
                 </p>
+                {record && (
+                  <p className="feedback-meta">
+                    {record.xp > 0 && <span className="tag tag-xp">{pl.study.xpGained(record.xp)}</span>}
+                    <span>{pl.study.comesBack(daysBetween(today, record.item.due))}</span>
+                  </p>
+                )}
                 {item.type === "numeric" && item.solution && (
                   <>
                     <p className="feedback-label">{pl.quiz.solution}</p>
@@ -224,7 +287,7 @@ export function Study({ loaded, mode, sectionId, itemIds, onRecorded, onRestart,
                   </>
                 )}
                 <div className="feedback-actions">
-                  <button type="button" className="btn btn-primary" onClick={next} autoFocus>
+                  <button type="button" className="btn btn-primary" onClick={advance} autoFocus>
                     {pl.study.next} <ArrowRightIcon />
                   </button>
                 </div>

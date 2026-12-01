@@ -22,7 +22,10 @@ export const pl = {
     level: (n: number) => `Poziom ${n}`,
     xp: (current: number, next: number) => `${current} / ${next} XP`,
     streak: (n: number) => count(n, "dzień", "dni", "dni"),
-    placeholderHint: "Punkty XP, poziomy i seria dni ruszą już niedługo.",
+    levelHint: (level: number, into: number, size: number) => `Poziom ${level}: ${into} z ${size} XP do następnego`,
+    streakHint: "Dni nauki z rzędu. Jeden opuszczony dzień w tygodniu nie przerywa serii.",
+    nav: { library: "Biblioteka", stats: "Postępy" },
+    navLabel: "Główne",
   },
 
   common: {
@@ -38,6 +41,11 @@ export const pl = {
   library: {
     greeting: "Cześć!",
     intro: "Wybierz przedmiot i zaczynamy. Kwadrans dziennie wystarczy, żeby wiedza została w głowie.",
+    introDue: (n: number) => `Dziś czeka ${count(n, "pytanie", "pytania", "pytań")} do powtórki. Wystarczy kwadrans, żeby utrzymać serię.`,
+    introDone: "Na dziś wszystko powtórzone. Możesz poczytać notatki albo zrobić quiz.",
+    startReview: "Zaczynamy powtórki",
+    reviewTime: (min: number) => `ok. ${count(min, "minuta", "minuty", "minut")}`,
+    dueOnCard: (n: number) => `do powtórki: ${n}`,
     introEmpty: "Zacznij od paczki z materiałem. Potem już tylko nauka.",
     dailyGoal: "Cel dnia",
     dailyGoalValue: (done: number, total: number) => `${done} z ${total} minut`,
@@ -54,13 +62,27 @@ export const pl = {
     dialogFilter: "Paczka giganauka",
     loadFailed: "Nie udało się wczytać Twoich paczek.",
     open: (title: string) => `Otwórz: ${title}`,
-    badgesTitle: "Odznaki do zdobycia",
-    badges: [
-      { title: "Tydzień bez przerwy", text: "7 dni nauki z rzędu" },
-      { title: "Setka fiszek", text: "100 kart przerobionych" },
-      { title: "Dział opanowany", text: "cały dział w ostatnim pudełku" },
-      { title: "Celujący", text: "5.5 w próbnym kolosie" },
-    ],
+    badgesTitle: "Odznaki",
+  },
+
+  badges: {
+    items: {
+      streak7: { title: "Tydzień bez przerwy", text: "7 dni nauki z rzędu" },
+      flashcards100: { title: "Setka fiszek", text: "100 kart przerobionych" },
+      section: { title: "Dział opanowany", text: "cały dział w ostatnim pudełku" },
+      xp1000: { title: "Tysiąc XP", text: "pierwsze 1000 punktów" },
+      examPassed: { title: "Kolos zdany", text: "zaliczona symulacja kolosa" },
+      examTop: { title: "Celujący", text: "5.5 w symulacji kolosa" },
+    } as Record<string, { title: string; text: string }>,
+    earnedOn: (date: string) => `zdobyta ${date}`,
+    sectionCount: (n: number) => `już ${count(n, "dział", "działy", "działów")}`,
+    soon: "wkrótce",
+  },
+
+  toast: {
+    levelUp: (level: number) => `Poziom ${level}! Tak trzymaj.`,
+    badge: (title: string) => `Nowa odznaka: ${title}`,
+    close: "Zamknij powiadomienie",
   },
 
   importErrors: {
@@ -112,6 +134,8 @@ export const pl = {
   pack: {
     summary: (sections: number, flashcards: number, questions: number) =>
       `${count(sections, "dział", "działy", "działów")} · ${count(flashcards, "fiszka", "fiszki", "fiszek")} i ${count(questions, "pytanie", "pytania", "pytań")}`,
+    review: "Powtórki na dziś",
+    reviewDone: "Na dziś wszystko powtórzone",
     quizAll: "Quiz z całości",
     flashcardsAll: "Fiszki z całości",
     mastered: "Opanowane",
@@ -143,6 +167,10 @@ export const pl = {
     empty: "Tu nie ma nic do przećwiczenia w tym trybie.",
     backToPack: "Wróć do przedmiotu",
     inARow: (n: number) => `${count(n, "dobra", "dobre", "dobrych")} z rzędu`,
+    reviewTitle: "Powtórki",
+    xpGained: (n: number) => `+${n} XP`,
+    comesBack: (days: number) => (days <= 1 ? "Wróci jutro" : `Wróci za ${days} dni`),
+    dueHint: (days: number) => (days <= 1 ? "wróci jutro" : `za ${days} dni`),
     rateBad: "Jeszcze nie",
     rateAlmost: "Prawie",
     rateGood: "Wiem!",
@@ -165,7 +193,8 @@ export const pl = {
     boxesTitle: "Gdzie są Twoje karty",
     boxesFresh: "świeże",
     boxesSolid: "w głowie na dobre",
-    boxesSoon: "Pudełka powtórek ruszą już niedługo.",
+    boxesNew: (n: number) => `i ${count(n, "nowa karta", "nowe karty", "nowych kart")}`,
+    sessionXp: (n: number) => `+${n} XP w tej sesji`,
   },
 
   quiz: {
@@ -232,8 +261,36 @@ export const pl = {
     almost: "Prawie",
     bad: "Jeszcze nie",
     skipped: "Pominięte",
+    xp: (n: number) => `+${n} XP`,
+    levelUp: (level: number) => `Nowy poziom: ${level}!`,
+    newBadges: "Nowe odznaki",
     retryWrong: "Powtórz te, które nie wyszły",
     again: "Jeszcze raz",
     backToPack: "Wróć do przedmiotu",
+  },
+
+  stats: {
+    title: "Twoje postępy",
+    level: (n: number) => `Poziom ${n}`,
+    xpToNext: (into: number, size: number) => `${into} z ${size} XP do następnego poziomu`,
+    totalXp: (n: number) => `razem ${n} XP`,
+    streak: "Seria",
+    streakValue: (n: number) => count(n, "dzień", "dni", "dni"),
+    today: "Dziś",
+    todayValue: (min: number, goal: number) => `${min} z ${goal} minut`,
+    todayAnswers: (n: number) => count(n, "odpowiedź", "odpowiedzi", "odpowiedzi"),
+    activityTitle: "Ostatnie 30 dni",
+    activityHint: "Minuty nauki dziennie",
+    activityDay: (day: string, min: number, answers: number, xp: number) =>
+      `${day}: ${min} min, ${count(answers, "odpowiedź", "odpowiedzi", "odpowiedzi")}, ${xp} XP`,
+    activitySum: (min: number, answers: number) => `Razem ${min} min i ${count(answers, "odpowiedź", "odpowiedzi", "odpowiedzi")}`,
+    packsTitle: "Przedmioty",
+    box: (n: number) => `Pudełko ${n}`,
+    fresh: "nowe",
+    boxesLegend: "Od lewej: nowe, potem pudełka 1–5",
+    accuracy: (pct: number) => `trafność ${pct}%`,
+    due: (n: number) => `do powtórki dziś: ${n}`,
+    empty: "Jeszcze nic tu nie ma. Odpowiedz na kilka pytań, a pojawią się statystyki.",
+    loadFailed: "Nie udało się wczytać statystyk.",
   },
 } as const;

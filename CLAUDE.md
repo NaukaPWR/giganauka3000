@@ -9,7 +9,7 @@ Pełna specyfikacja: **`docs/SPEC.md`**. Czytaj ją przed każdym nowym etapem.
 - Tauri 2 (Rust) w `src-tauri/`
 - React + TypeScript + Vite w `src/`
 - KaTeX, markdown-it, math.js, Konva (kolejne etapy, nie instaluj na zapas)
-- SQLite przez `tauri-plugin-sql` (od etapu M1/M3)
+- SQLite przez `rusqlite` w rdzeniu Rust (od M3, plik `study.db` w katalogu danych aplikacji); interfejs nie wykonuje SQL, tylko woła komendy
 
 ## Komendy
 
@@ -54,5 +54,6 @@ docs/SPEC.md      specyfikacja
 - [x] M0 Fundament: szkielet Tauri, CI (workflow wydań jeszcze nieprzetestowany na GitHubie)
 - [x] M0 Fundament: schemat `schema/pack.schema.json` + `schema/symbols.json`, walidator, build_pack, paczka demo, konwerter aplikacji Kolos
 - [x] M1 Rdzeń: biblioteka, import z walidacją, ekran paczki, notatki, quiz mcq/order/open, fiszki, postęp w `progress.json`
-- [x] Wygląd (między M1 a M2): ciepła paleta i fonty z makiet na wszystkich ekranach; XP, seria dni, cel dnia i odznaki to atrapy do M3
+- [x] Wygląd (między M1 a M2): ciepła paleta i fonty z makiet na wszystkich ekranach (XP, seria dni, cel dnia i odznaki działają od M3)
 - [x] M2 Wzory i liczby: `formula` z równoważnością przez math.js, `numeric` z tolerancją i wykrywaniem przedrostka, kontrola wzorów przy imporcie
+- [x] M3 Powtórki + grywalizacja: Leitner w SQLite, XP i poziomy, seria dni, cel dnia, odznaki, ekran „Postępy”, migracja z `progress.json`

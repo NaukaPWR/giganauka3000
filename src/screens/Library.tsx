@@ -1,9 +1,10 @@
 import { ErrorBox } from "../components/ErrorBox";
-import { CardsIcon, DeskIllustration, FlameIcon, PackIcon, PackageUploadIcon, PlusIcon, StarIcon, CheckIcon } from "../components/Icons";
+import { BadgeGrid } from "../components/BadgeGrid";
+import { ArrowRightIcon, DeskIllustration, PackIcon, PackageUploadIcon, PlusIcon } from "../components/Icons";
 import { pl } from "../i18n/pl";
 import type { ErrorView } from "../lib/errors";
-import { mastery } from "../lib/progress";
-import type { PackSummary, Progress } from "../lib/types";
+import { dueSummary, mastery } from "../lib/progress";
+import type { Badge, PackSummary, Progress, Stats } from "../lib/types";
 
 export interface ImportState {
   busy: boolean;
@@ -15,14 +16,18 @@ interface Props {
   packs: PackSummary[] | null;
   loadError: ErrorView | null;
   progress: Progress;
+  stats: Stats | null;
+  badges: Badge[];
+  today: string;
   importState: ImportState;
   onImportClick: () => void;
   onDismissError: () => void;
   onOpenPack: (id: string) => void;
+  onReview: (packId: string) => void;
 }
 
-// Daily goal is a placeholder until the gamification stage (M3).
-const DAILY_GOAL = { done: 0, total: 20 };
+/** Rough time per review question, for the "ok. N minut" hint. */
+const SECONDS_PER_QUESTION = 30;
 
 /** Stable tile color per pack, so a pack keeps its look between launches. */
 function tintIndex(id: string): number {
@@ -31,25 +36,39 @@ function tintIndex(id: string): number {
   return h % 4;
 }
 
-const BADGE_ICONS = [<FlameIcon size={26} />, <CardsIcon size={26} />, <CheckIcon size={26} />, <StarIcon size={24} />];
 
-export function Library({ packs, loadError, progress, importState, onImportClick, onDismissError, onOpenPack }: Props) {
-  const goalPct = Math.round((DAILY_GOAL.done / DAILY_GOAL.total) * 100);
+export function Library({ packs, loadError, progress, stats, badges, today, importState, onImportClick, onDismissError, onOpenPack, onReview }: Props) {
+  const goal = stats?.goalMinutes ?? 20;
+  const minutes = stats?.todayMinutes ?? 0;
+  const goalPct = Math.min(100, Math.round((minutes / goal) * 100));
   const hasPacks = !!packs && packs.length > 0;
+  const due = (packs ?? []).map((p) => ({ id: p.id, ...dueSummary(p.items, progress[p.id], today) }));
+  const dueTotal = due.reduce((n, d) => n + d.session, 0);
+  const best = due.reduce<(typeof due)[number] | null>((a, d) => (d.session > (a?.session ?? 0) ? d : a), null);
+  const intro = !hasPacks ? pl.library.introEmpty : dueTotal > 0 ? pl.library.introDue(dueTotal) : pl.library.introDone;
 
   return (
     <main className="screen screen-wide">
       <section className="hero">
         <div className="hero-main">
           <h1 className="display-xl">{pl.library.greeting}</h1>
-          <p className="hero-lead">{hasPacks ? pl.library.intro : pl.library.introEmpty}</p>
+          <p className="hero-lead">{intro}</p>
+          {best && (
+            <div className="hero-cta">
+              <button type="button" className="btn btn-primary btn-lg" onClick={() => onReview(best.id)}>
+                {pl.library.startReview}
+                <ArrowRightIcon />
+              </button>
+              <span className="muted hero-cta-note">{pl.library.reviewTime(Math.max(1, Math.round((best.session * SECONDS_PER_QUESTION) / 60)))}</span>
+            </div>
+          )}
         </div>
-        <div className="hero-side" title={pl.topBar.placeholderHint}>
+        <div className="hero-side">
           <DeskIllustration />
           <div className="goal">
             <div className="goal-row">
               <span>{pl.library.dailyGoal}</span>
-              <span className="muted">{pl.library.dailyGoalValue(DAILY_GOAL.done, DAILY_GOAL.total)}</span>
+              <span className="muted">{pl.library.dailyGoalValue(minutes, goal)}</span>
             </div>
             <div className="track track-xp" aria-hidden="true">
               <div className="track-fill" style={{ width: `${goalPct}%` }} />
@@ -85,6 +104,7 @@ export function Library({ packs, loadError, progress, importState, onImportClick
               const pct = Math.round(m.ratio * 100);
               const started = Object.keys(progress[p.id] ?? {}).length > 0;
               const tint = tintIndex(p.id);
+              const dueHere = due.find((d) => d.id === p.id)?.due ?? 0;
               return (
                 <li key={p.id}>
                   <button type="button" className={`pack-card tint-${tint}`} onClick={() => onOpenPack(p.id)} aria-label={pl.library.open(p.title)}>
@@ -105,6 +125,7 @@ export function Library({ packs, loadError, progress, importState, onImportClick
                       </div>
                       <span className={started ? "pct" : "pct muted"}>{started ? `${pct}%` : pl.library.packNew}</span>
                     </div>
+                    {dueHere > 0 && <span className="tag tag-accent">{pl.library.dueOnCard(dueHere)}</span>}
                     {p.description && <span className="pack-card-note">{p.description}</span>}
                   </button>
                 </li>
@@ -121,19 +142,9 @@ export function Library({ packs, loadError, progress, importState, onImportClick
         )}
       </section>
 
-      <section className="block" title={pl.topBar.placeholderHint}>
+      <section className="block">
         <h2 className="display-lg">{pl.library.badgesTitle}</h2>
-        <ul className="badge-grid">
-          {pl.library.badges.map((b, i) => (
-            <li key={b.title} className="badge locked">
-              <span className="badge-icon">{BADGE_ICONS[i % BADGE_ICONS.length]}</span>
-              <span>
-                <span className="badge-title">{b.title}</span>
-                <span className="badge-text">{b.text}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
+        <BadgeGrid badges={badges} />
       </section>
     </main>
   );

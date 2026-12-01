@@ -45,7 +45,7 @@ Status: zatwierdzone założenia, format paczki v1 · 30.11.2026
 ```
 
 Biblioteki: KaTeX (wzory), markdown-it (notatki), math.js (równoważność wzorów),
-canvas/Konva (szkic, schematy), SQLite przez `tauri-plugin-sql`, `keyring` (token).
+canvas/Konva (szkic, schematy), SQLite w rdzeniu Rust (`rusqlite`, plik `study.db`), `keyring` (token).
 
 ## 3. Format paczki `.gnpack`
 
@@ -153,13 +153,19 @@ Pełny, wiążący opis formatu: `schema/pack.schema.json`.
 ## 4. Tryby nauki
 
 - **Powtórki (Leitner):** 5 pudełek, interwały 1 / 2 / 4 / 8 / 16 dni. Zła odpowiedź cofa pytanie do pudełka 1. Codziennie „do powtórki: N”.
+  Dobra odpowiedź przesuwa pytanie wyżej tylko wtedy, gdy minął jego termin (albo jest nowe), więc kilka dobrych odpowiedzi jednego dnia nie wrzuca go od razu do pudełka 5.
+  „Prawie” zostawia pytanie w tym samym pudełku z terminem na jutro. Sesja „Powtórki na dziś” to zaległe pytania (najpierw niższe pudełka) i do 10 nowych.
+  Postęp liczy się w każdym trybie (powtórki, quiz, fiszki). Opanowanie działu i paczki = średnia pozycja w pudełkach (nowe 0%, pudełko 5 = 100%).
 - **Symulacja kolosa:** losowanie wg `exam` z paczki (liczba pytań, czas, opcjonalnie wagi działów), bez podpowiedzi, wynik w % i ocena w skali PWr, przegląd błędów na końcu.
 - **Czytanie notatek:** notatki działu z wzorami i obrazkami; przycisk „przećwicz ten dział”.
 
 ## 5. Grywalizacja (lokalna)
 
 - XP za poprawne odpowiedzi (więcej za trudniejsze typy i za serię z rzędu), poziomy.
-- Seria dni (streak) z jednym dniem przerwy przepuszczonym w tygodniu.
+  Fiszka 5, mcq / order / open 10, formula / numeric 15 XP; `difficulty` mnoży ×1 / ×1,5 / ×2; „prawie” daje połowę;
+  +2 XP za każdą wcześniejszą dobrą odpowiedź z rzędu w sesji (maks. +10). Poziom n → n+1 wymaga 100 + 50·(n−1) XP.
+- Cel dnia: 20 minut nauki; czas liczony z odstępów między odpowiedziami (przerwa dłuższa niż 2 minuty się nie liczy).
+- Seria dni (streak): dzień z co najmniej jedną odpowiedzią; jeden opuszczony dzień w tygodniu (pon–niedz) nie przerywa serii, a dzisiejszy dzień bez nauki nie przerywa jej przed północą.
 - Odznaki: „Dział opanowany” (wszystkie pytania w pudełku 5), „Kolos zdany”, „5.5 w symulacji”, „7 dni z rzędu”…
 - Pasek opanowania na każdym dziale i paczce.
 
