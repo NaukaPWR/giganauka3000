@@ -26,9 +26,15 @@ export function Summary({ results, onRetryWrong, onAgain, onBack }: Props) {
 
   return (
     <main className="screen screen-narrow">
-      <section className="card summary">
-        <h1 className="screen-title">{pl.summary.title}</h1>
-        {answered > 0 && <p className="summary-score">{pl.summary.score(score)}</p>}
+      <section className="summary">
+        <h1 className="display-xl">{pl.summary.title}</h1>
+        {answered > 0 && (
+          <>
+            <p className="summary-score-label">{pl.summary.scoreLabel}</p>
+            <p className="summary-score">{pl.summary.score(score)}</p>
+            <p className="summary-cheer">{pl.summary.cheer(score)}</p>
+          </>
+        )}
         <div className="summary-stats">
           <div className="summary-stat good">
             <strong>{good}</strong>
@@ -49,16 +55,16 @@ export function Summary({ results, onRetryWrong, onAgain, onBack }: Props) {
             </div>
           )}
         </div>
-        <div className="btn-row">
+        <div className="btn-row btn-row-center">
           {wrongIds.length > 0 && (
             <button type="button" className="btn btn-primary" onClick={() => onRetryWrong(wrongIds)} autoFocus>
               {pl.summary.retryWrong}
             </button>
           )}
-          <button type="button" className="btn" onClick={onAgain}>
+          <button type="button" className="btn btn-outline" onClick={onAgain}>
             {pl.summary.again}
           </button>
-          <button type="button" className="btn" onClick={onBack} autoFocus={wrongIds.length === 0}>
+          <button type="button" className="btn btn-outline" onClick={onBack} autoFocus={wrongIds.length === 0}>
             {pl.summary.backToPack}
           </button>
         </div>

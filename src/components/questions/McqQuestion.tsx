@@ -52,30 +52,30 @@ export function McqQuestion({ item, packDir, answered, onAnswer }: Props) {
 
   return (
     <>
-      <p className="hint">{multi ? pl.quiz.multiHint : pl.quiz.singleHint}</p>
-      <ul className="options">
+      <div role="group" className="options">
         {order.map((optIdx, pos) => {
           const isSel = selected.has(optIdx);
           const isCorrect = item.correct.includes(optIdx);
           const cls = [
             "option",
+            multi ? "multi" : "",
             isSel ? "selected" : "",
             answered && isCorrect ? "is-correct" : "",
             answered && isSel && !isCorrect ? "is-wrong" : "",
           ].join(" ");
           return (
-            <li key={optIdx}>
-              <button type="button" className={cls} onClick={() => toggle(optIdx)} disabled={!!answered} aria-pressed={isSel}>
-                <span className={multi ? "option-mark square" : "option-mark"} aria-hidden="true" />
-                <span className="md-inline-wrap">
-                  <Markdown source={item.options[optIdx]} packDir={packDir} inline />
-                </span>
-                {pos < 9 && <kbd className="option-key">{pos + 1}</kbd>}
-              </button>
-            </li>
+            <button key={optIdx} type="button" className={cls} onClick={() => toggle(optIdx)} disabled={!!answered} aria-pressed={isSel}>
+              <span className="option-key" aria-hidden="true">
+                {pos < 9 ? pos + 1 : ""}
+              </span>
+              <span className="option-text">
+                <Markdown source={item.options[optIdx]} packDir={packDir} inline />
+              </span>
+            </button>
           );
         })}
-      </ul>
+      </div>
+      {!answered && <p className="hint">{multi ? pl.quiz.multiHint : pl.quiz.singleHint(Math.min(order.length, 9))}</p>}
       {!answered && (
         <div className="study-actions">
           <button type="button" className="btn btn-primary" onClick={check} disabled={selected.size === 0}>

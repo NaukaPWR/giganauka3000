@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
+import { AlertIcon, ArrowRightIcon, CheckIcon, CloseIcon, TildeIcon } from "../components/Icons";
 import { Markdown } from "../components/Markdown";
 import { FlashcardView } from "../components/questions/FlashcardView";
 import { FormulaQuestion } from "../components/questions/FormulaQuestion";
@@ -91,8 +92,11 @@ export function Study({ loaded, mode, sectionId, itemIds, onRecorded, onRestart,
   if (queue.length === 0) {
     return (
       <main className="screen screen-narrow">
-        <div className="empty-state">
+        <div className="empty-card">
           <p>{pl.study.empty}</p>
+          <button type="button" className="btn btn-primary" onClick={onBack} autoFocus>
+            {pl.study.backToPack}
+          </button>
         </div>
       </main>
     );
@@ -110,19 +114,29 @@ export function Study({ loaded, mode, sectionId, itemIds, onRecorded, onRestart,
   }
 
   const section = pack.sections.find((s) => s.id === item.section);
+  const sectionColor = section?.color ?? "var(--accent)";
   const pct = Math.round((index / queue.length) * 100);
+  const scope = sectionId ? section?.title : pack.meta.title;
+
+  // Correct answers in a row in this session (shown as a small encouragement).
+  let inARow = 0;
+  for (let i = results.length - 1; i >= 0 && results[i].outcome === "good"; i--) inARow++;
+
+  const rated = results.filter((r) => r.outcome !== "skipped");
+  const known = rated.filter((r) => r.outcome === "good").length;
 
   return (
-    <main className="screen screen-narrow">
-      <div className="study-head">
-        <span className="study-counter">{pl.study.progress(index + 1, queue.length)}</span>
-        <div className="progress-track" aria-hidden="true">
-          <div className="progress-fill" style={{ width: `${pct}%`, background: section?.color }} />
-        </div>
-        <button type="button" className="btn btn-small" onClick={() => setFinished(true)}>
-          {pl.study.finish}
+    <main className={mode === "flashcards" ? "study study-wide" : "study"}>
+      <header className="study-head">
+        <button type="button" className="icon-btn" onClick={() => setFinished(true)} aria-label={pl.study.finish} title={pl.study.finish}>
+          <CloseIcon />
         </button>
-      </div>
+        {mode === "flashcards" && scope && <span className="study-title">{scope}</span>}
+        <div className="track track-lg track-xp" aria-hidden="true">
+          <div className="track-fill" style={{ width: `${pct}%` }} />
+        </div>
+        <span className="study-counter">{pl.study.progress(index + 1, queue.length)}</span>
+      </header>
       {saveFailed && (
         <div className="error-box" role="alert">
           {pl.study.saveFailed}
@@ -130,10 +144,40 @@ export function Study({ loaded, mode, sectionId, itemIds, onRecorded, onRestart,
       )}
 
       {item.type === "flashcard" ? (
-        <FlashcardView key={`${index}-${item.id}`} item={item} packDir={dir} onRate={rateFlashcard} />
+        <div className="flash-layout">
+          <section className="flash-main">
+            <FlashcardView key={`${index}-${item.id}`} item={item} packDir={dir} sectionTitle={section?.title} onRate={rateFlashcard} />
+          </section>
+          <aside className="flash-aside">
+            <div className="side-card">
+              <div className="side-card-title">{known >= rated.length / 2 && rated.length > 0 ? pl.flashcards.sessionGreat : pl.flashcards.sessionStart}</div>
+              <p className="muted">{rated.length ? pl.flashcards.sessionText(known, rated.length) : pl.flashcards.sessionFirst}</p>
+            </div>
+            <div className="side-card boxes-card" title={pl.flashcards.boxesSoon}>
+              <div className="side-card-label">{pl.flashcards.boxesTitle}</div>
+              <div className="boxes" aria-hidden="true">
+                {[1, 2, 3, 4, 5].map((b) => (
+                  <div key={b} className={`box box-${b}`} />
+                ))}
+              </div>
+              <div className="boxes-legend">
+                <span>{pl.flashcards.boxesFresh}</span>
+                <span>{pl.flashcards.boxesSolid}</span>
+              </div>
+              <p className="hint">{pl.flashcards.boxesSoon}</p>
+            </div>
+          </aside>
+        </div>
       ) : (
-        <article className="card question" key={`${index}-${item.id}`}>
-          {section && <p className="hint">{section.title}</p>}
+        <article className="question" key={`${index}-${item.id}`}>
+          <div className="question-tags">
+            {section && (
+              <span className="tag tag-section" style={{ "--unit-color": sectionColor } as CSSProperties}>
+                {section.title}
+              </span>
+            )}
+            {inARow >= 2 && <span className="tag tag-xp">{pl.study.inARow(inARow)}</span>}
+          </div>
           {item.q && (
             <div className="question-text">
               <Markdown source={item.q} packDir={dir} />
@@ -150,40 +194,41 @@ export function Study({ loaded, mode, sectionId, itemIds, onRecorded, onRestart,
           {item.type === "numeric" && <NumericQuestion item={item} answered={answered} onAnswer={answer} />}
           {!SUPPORTED_TYPES.has(item.type) && (
             <div className="coming-soon">
-              <span className="coming-soon-badge">{pl.quiz.comingSoonTitle}</span>
-              <p>{pl.quiz.comingSoon(pl.quiz.typeNames[item.type] ?? item.type, pl.quiz.typeStages[item.type] ?? "")}</p>
-              <div className="study-actions" style={{ justifyContent: "center" }}>
-                <button type="button" className="btn btn-primary" onClick={skip} autoFocus>
-                  {pl.quiz.skip}
-                </button>
-              </div>
+              <span className="tag tag-xp">{pl.quiz.comingSoonTitle}</span>
+              <p>{pl.quiz.comingSoon(pl.quiz.typeNames[item.type] ?? item.type)}</p>
+              <button type="button" className="btn btn-primary" onClick={skip} autoFocus>
+                {pl.quiz.skip}
+              </button>
             </div>
           )}
 
           {answered && (
             <div className={`feedback feedback-${answered}`}>
-              <p className="feedback-title">
-                {answered === "good" ? pl.quiz.correct : answered === "almost" ? pl.study.rateAlmost : pl.quiz.wrong}
-              </p>
-              {item.type === "numeric" && item.solution && (
-                <>
-                  <p className="feedback-label">{pl.quiz.solution}</p>
-                  <Markdown source={item.solution} packDir={dir} />
-                </>
-              )}
-              {item.explain && (
-                <>
-                  <p className="feedback-label">{pl.quiz.explanation}</p>
-                  <Markdown source={item.explain} packDir={dir} />
-                </>
-              )}
-            </div>
-          )}
-          {answered && (
-            <div className="study-actions">
-              <button type="button" className="btn btn-primary" onClick={next} autoFocus>
-                {pl.study.next} <kbd>{pl.study.nextHint}</kbd>
-              </button>
+              <span className="feedback-icon" aria-hidden="true">
+                {answered === "good" ? <CheckIcon /> : answered === "almost" ? <TildeIcon /> : <AlertIcon />}
+              </span>
+              <div className="feedback-body">
+                <p className="feedback-title">
+                  {answered === "good" ? pl.quiz.correct : answered === "almost" ? pl.quiz.almost : pl.quiz.wrong}
+                </p>
+                {item.type === "numeric" && item.solution && (
+                  <>
+                    <p className="feedback-label">{pl.quiz.solution}</p>
+                    <Markdown source={item.solution} packDir={dir} />
+                  </>
+                )}
+                {item.explain && (
+                  <>
+                    <p className="feedback-label">{pl.quiz.explanation}</p>
+                    <Markdown source={item.explain} packDir={dir} />
+                  </>
+                )}
+                <div className="feedback-actions">
+                  <button type="button" className="btn btn-primary" onClick={next} autoFocus>
+                    {pl.study.next} <ArrowRightIcon />
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </article>

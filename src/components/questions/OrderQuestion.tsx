@@ -46,7 +46,7 @@ function StepRow({ id, position, total, text, packDir, state, locked, onMove }: 
   return (
     <li ref={setNodeRef} className={cls} style={{ transform: CSS.Transform.toString(transform), transition }}>
       {!locked && (
-        <button type="button" className="order-handle" aria-label={text} {...attributes} {...listeners}>
+        <button type="button" className="order-handle" aria-label={pl.quiz.dragStep(text)} {...attributes} {...listeners}>
           ⠿
         </button>
       )}
@@ -56,12 +56,12 @@ function StepRow({ id, position, total, text, packDir, state, locked, onMove }: 
       </span>
       {!locked && (
         <span className="order-arrows">
-          <button type="button" className="btn btn-ghost btn-small" onClick={() => onMove(-1)} disabled={position === 0} aria-label={pl.quiz.moveUp}>
+          <button type="button" className="icon-btn icon-btn-sm" onClick={() => onMove(-1)} disabled={position === 0} aria-label={pl.quiz.moveUp}>
             ↑
           </button>
           <button
             type="button"
-            className="btn btn-ghost btn-small"
+            className="icon-btn icon-btn-sm"
             onClick={() => onMove(1)}
             disabled={position === total - 1}
             aria-label={pl.quiz.moveDown}

@@ -1,0 +1,61 @@
+/* Design tokens: the single source of colors, radii, shadows and fonts (see docs/makiety/). */
+:root {
+  /* surfaces */
+  --bg: #fbf6ee;
+  --surface: #fffdf9;
+  --surface-2: #f6efe4;
+  --surface-warm: #f9eee2;
+  --track: #f1e7d8;
+  --border: #eadfcf;
+  --border-strong: #d9cbb6;
+  --border-option: #e3d6c3;
+
+  /* text */
+  --text: #2b211a;
+  --muted: #6e6155;
+  --text-warm: #5a3b22;
+
+  /* accent */
+  --accent: #b8482f;
+  --accent-hover: #963a25;
+  --accent-light: #f8e3da;
+  --accent-ink: #8e3420;
+  --on-accent: #ffffff;
+
+  /* XP / gamification */
+  --xp: #e9a23b;
+  --xp-bg: #fcebcb;
+  --xp-ink: #7a4a0e;
+
+  /* results */
+  --good: #3f7d58;
+  --good-bg: #e5f0e7;
+  --good-ink: #2f6446;
+  --good-soft: #8db89d;
+  --almost: #c98a1e;
+  --almost-bg: #fbefd6;
+  --almost-border: #ebcb93;
+  --bad: #b33a2e;
+  --bad-bg: #f9e1dc;
+  --bad-ink: #8e2b21;
+  --bad-border: #e8bfb5;
+
+  /* info tint (secondary pack color) */
+  --info-bg: #eef2f8;
+  --info-ink: #2e3f66;
+
+  /* shape */
+  --radius-sm: 14px;
+  --radius: 20px;
+  --radius-md: 24px;
+  --radius-lg: 28px;
+  --pill: 999px;
+  --shadow-sm: 0 6px 20px rgba(90, 60, 30, 0.05);
+  --shadow: 0 10px 30px rgba(90, 60, 30, 0.06);
+  --shadow-accent: 0 6px 16px rgba(184, 72, 47, 0.25);
+
+  /* type */
+  --font-display: "Fraunces Variable", Georgia, serif;
+  --font-body: "Nunito Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

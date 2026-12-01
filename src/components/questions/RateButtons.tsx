@@ -9,7 +9,13 @@ interface Props {
 
 const KEYS: Record<string, Outcome> = { "1": "bad", "2": "almost", "3": "good" };
 
-/** Self-assessment: 1 — nie umiem, 2 — prawie, 3 — umiem. */
+const BUTTONS: { outcome: Outcome; key: string; label: string }[] = [
+  { outcome: "bad", key: "1", label: pl.study.rateBad },
+  { outcome: "almost", key: "2", label: pl.study.rateAlmost },
+  { outcome: "good", key: "3", label: pl.study.rateGood },
+];
+
+/** Self-assessment: 1 — jeszcze nie, 2 — prawie, 3 — wiem. */
 export function RateButtons({ onRate, disabled = false }: Props) {
   useKeys((e) => {
     if (disabled || isTyping(e.target)) return;
@@ -22,17 +28,14 @@ export function RateButtons({ onRate, disabled = false }: Props) {
 
   return (
     <div className="rate">
-      <p className="feedback-label">{pl.study.rateQuestion}</p>
+      <p className="rate-question">{pl.study.rateQuestion}</p>
       <div className="rate-buttons">
-        <button type="button" className="btn rate-bad" disabled={disabled} onClick={() => onRate("bad")}>
-          <kbd>1</kbd> {pl.study.rateBad}
-        </button>
-        <button type="button" className="btn rate-almost" disabled={disabled} onClick={() => onRate("almost")}>
-          <kbd>2</kbd> {pl.study.rateAlmost}
-        </button>
-        <button type="button" className="btn rate-good" disabled={disabled} onClick={() => onRate("good")}>
-          <kbd>3</kbd> {pl.study.rateGood}
-        </button>
+        {BUTTONS.map((b) => (
+          <button key={b.outcome} type="button" className={`rate-btn rate-${b.outcome}`} disabled={disabled} onClick={() => onRate(b.outcome)}>
+            <span className="rate-label">{b.label}</span>
+            <kbd>{b.key}</kbd>
+          </button>
+        ))}
       </div>
     </div>
   );

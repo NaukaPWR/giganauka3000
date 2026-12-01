@@ -9,10 +9,11 @@ import { RateButtons } from "./RateButtons";
 interface Props {
   item: FlashcardItem;
   packDir: string;
+  sectionTitle?: string;
   onRate: (o: Outcome) => void;
 }
 
-export function FlashcardView({ item, packDir, onRate }: Props) {
+export function FlashcardView({ item, packDir, sectionTitle, onRate }: Props) {
   const [flipped, setFlipped] = useState(false);
 
   useKeys((e) => {
@@ -25,10 +26,11 @@ export function FlashcardView({ item, packDir, onRate }: Props) {
   return (
     <>
       <div
-        className="card flashcard"
+        className={flipped ? "flashcard flipped" : "flashcard"}
         role="button"
         tabIndex={0}
         aria-pressed={flipped}
+        aria-label={pl.flashcards.flipLabel}
         onClick={() => setFlipped((f) => !f)}
         onKeyDown={(e) => {
           if (e.key === " " || e.key === "Enter") {
@@ -37,24 +39,31 @@ export function FlashcardView({ item, packDir, onRate }: Props) {
           }
         }}
       >
-        <div className="flashcard-side">{pl.flashcards.front}</div>
-        <div className="flashcard-front">
-          <Markdown source={item.front} packDir={packDir} />
+        <div className="flashcard-top">
+          <span>{sectionTitle}</span>
+          <span>{flipped ? pl.flashcards.back : pl.flashcards.front}</span>
         </div>
-        {item.image && <img className="question-image" src={packFileUrl(packDir, item.image)} alt="" />}
-        {flipped && (
-          <div className="flashcard-back">
-            <div className="flashcard-side">{pl.flashcards.back}</div>
-            <Markdown source={item.back} packDir={packDir} />
+        <div className="flashcard-body">
+          <div className="flashcard-front">
+            <Markdown source={item.front} packDir={packDir} />
           </div>
-        )}
+          {item.image && <img className="question-image" src={packFileUrl(packDir, item.image)} alt="" />}
+          {flipped && (
+            <div className="flashcard-back">
+              <Markdown source={item.back} packDir={packDir} />
+            </div>
+          )}
+        </div>
+        {!flipped && <div className="flashcard-hint">{pl.flashcards.flipHint}</div>}
       </div>
-      <p className="flashcard-hint">{flipped ? pl.flashcards.rateHint : pl.flashcards.flipHint}</p>
       {flipped ? (
-        <RateButtons onRate={onRate} />
+        <>
+          <RateButtons onRate={onRate} />
+          <p className="hint hint-center">{pl.flashcards.rateHint}</p>
+        </>
       ) : (
-        <div className="study-actions" style={{ justifyContent: "center" }}>
-          <button type="button" className="btn btn-primary" onClick={() => setFlipped(true)}>
+        <div className="study-actions study-actions-center">
+          <button type="button" className="btn btn-primary btn-lg" onClick={() => setFlipped(true)}>
             {pl.flashcards.flip} <kbd>␣</kbd>
           </button>
         </div>

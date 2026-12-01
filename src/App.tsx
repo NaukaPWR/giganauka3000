@@ -169,6 +169,7 @@ function App() {
             key={route.sectionId}
             loaded={current}
             sectionId={route.sectionId}
+            onOpenSection={(sectionId) => setRoute({ name: "notes", packId: route.packId, sectionId })}
             onStudy={(mode, sectionId) => setRoute({ name: "study", packId: route.packId, mode, sectionId, session: Date.now() })}
           />
         );
@@ -194,10 +195,13 @@ function App() {
 
   return (
     <div className="app">
-      <TopBar
-        onBack={backTarget ? () => setRoute(backTarget) : undefined}
-        backLabel={backTarget?.name === "library" ? pl.pack.backToLibrary : loaded?.pack.meta.title}
-      />
+      {/* Study screens have their own header (close button + progress), as in the mockups. */}
+      {route.name !== "study" && (
+        <TopBar
+          onBack={backTarget ? () => setRoute(backTarget) : undefined}
+          backLabel={backTarget?.name === "library" ? pl.topBar.backToLibrary : loaded?.pack.meta.title}
+        />
+      )}
       {screen}
       {dragging && (
         <div className="drop-overlay" aria-hidden="true">

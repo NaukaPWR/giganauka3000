@@ -13,7 +13,7 @@ export function ErrorBox({ title, error, onClose }: Props) {
       <div className="error-box-head">
         <strong>{title}</strong>
         {onClose && (
-          <button type="button" className="btn btn-ghost btn-small" onClick={onClose}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
             {pl.common.close}
           </button>
         )}

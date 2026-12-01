@@ -1,5 +1,4 @@
 import type { CSSProperties } from "react";
-import { ProgressBar } from "../components/ProgressBar";
 import { pl } from "../i18n/pl";
 import { mastery } from "../lib/progress";
 import type { Item, LoadedPack, Progress, Section } from "../lib/types";
@@ -39,76 +38,95 @@ function groupSections(sections: Section[]): Group[] {
 export const countFlashcards = (items: Item[]) => items.filter((i) => i.type === "flashcard").length;
 export const countQuiz = (items: Item[]) => items.filter((i) => i.type !== "flashcard").length;
 
+function sectionTag(pct: number, started: boolean): { label: string; cls: string } {
+  if (pct === 100) return { label: pl.pack.tagMastered, cls: "tag-good" };
+  if (!started) return { label: pl.pack.tagNew, cls: "tag-neutral" };
+  if (pct < 25) return { label: pl.pack.tagBehind, cls: "tag-accent" };
+  return { label: `${pct}%`, cls: "tag-neutral" };
+}
+
 export function PackView({ loaded, progress, onNotes, onStudy }: Props) {
   const { pack } = loaded;
   const packProgress = progress[pack.meta.id];
   const groups = groupSections(pack.sections);
   const anyGroup = groups.some((g) => g.title !== null);
+  const total = mastery(pack.items, packProgress);
+  const totalPct = Math.round(total.ratio * 100);
+  const quizCount = countQuiz(pack.items);
+  const flashCount = countFlashcards(pack.items);
 
   return (
-    <main className="screen">
-      <div className="screen-head">
-        <div>
-          <h1 className="screen-title">{pack.meta.title}</h1>
-          <p className="screen-subtitle">
-            {[pack.meta.course, pl.common.questions(pack.items.length), pl.common.version(pack.meta.version)]
-              .filter(Boolean)
-              .join(" · ")}
+    <main className="screen screen-wide">
+      <section className="hero">
+        <div className="hero-main">
+          <h1 className="display-xl">{pack.meta.title}</h1>
+          <p className="muted">
+            {[pack.meta.course, pl.pack.summary(pack.sections.length, flashCount, quizCount)].filter(Boolean).join(" · ")}
           </p>
-          {pack.meta.description && <p className="screen-subtitle">{pack.meta.description}</p>}
+          {pack.meta.description && <div className="note-box">{pack.meta.description}</div>}
         </div>
-      </div>
-
-      <div className="card whole-pack">
-        <span className="whole-pack-title">{pl.pack.wholePack}</span>
-        <ProgressBar mastery={mastery(pack.items, packProgress)} />
-        <div className="btn-row">
-          <button type="button" className="btn" disabled={!countFlashcards(pack.items)} onClick={() => onStudy("flashcards")}>
-            {pl.pack.flashcards}
+        <div className="hero-actions">
+          <button type="button" className="btn btn-primary btn-block btn-lg" disabled={!quizCount} onClick={() => onStudy("quiz")}>
+            <span>{pl.pack.quizAll}</span>
+            <span className="count-badge">{quizCount}</span>
           </button>
-          <button type="button" className="btn btn-primary" disabled={!countQuiz(pack.items)} onClick={() => onStudy("quiz")}>
-            {pl.pack.quiz}
+          <button type="button" className="btn btn-outline btn-block" disabled={!flashCount} onClick={() => onStudy("flashcards")}>
+            <span>{pl.pack.flashcardsAll}</span>
+            <span className="count-badge count-badge-muted">{flashCount}</span>
           </button>
+          <div className="goal-row goal-row-spaced">
+            <span>{pl.pack.mastered}</span>
+            <span>{totalPct}%</span>
+          </div>
+          <div className="track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={totalPct} aria-label={pl.common.mastered(totalPct)}>
+            <div className="track-fill" style={{ width: `${totalPct}%` }} />
+          </div>
         </div>
-      </div>
+      </section>
 
       {groups.map((g) => (
-        <section className="group" key={g.title ?? "__none"}>
+        <section className="block" key={g.title ?? "__none"}>
           {(g.title || anyGroup) && (
-            <h2 className="group-title">
-              {g.color && <span className="group-dot" style={{ background: g.color }} />}
+            <h2 className="display-md group-title">
+              <span className="group-dot" style={{ background: g.color ?? "var(--border-strong)" }} />
               {g.title ?? pl.pack.ungrouped}
             </h2>
           )}
-          <ul className="section-list">
+          <ul className="unit-grid">
             {g.sections.map((s) => {
               const items = pack.items.filter((i) => i.section === s.id);
               const fc = countFlashcards(items);
               const qz = countQuiz(items);
+              const m = mastery(items, packProgress);
+              const pct = Math.round(m.ratio * 100);
+              const started = items.some((i) => packProgress?.[i.id]);
+              const tag = sectionTag(pct, started);
+              const color = s.color ?? g.color ?? "var(--accent)";
               return (
-                <li
-                  key={s.id}
-                  className="card section-card"
-                  style={s.color ? ({ "--section-color": s.color } as CSSProperties) : undefined}
-                >
-                  <div>
-                    <h3 className="section-card-title">{s.title}</h3>
-                    <span className="section-card-meta">
-                      {[qz ? pl.common.questions(qz) : null, fc ? pl.common.flashcards(fc) : null].filter(Boolean).join(" · ")}
-                    </span>
+                <li key={s.id} className="unit-card" style={{ "--unit-color": color } as CSSProperties}>
+                  <div className="unit-head">
+                    <div>
+                      <h3 className="unit-title">{s.title}</h3>
+                      <span className="unit-meta">
+                        {[fc ? pl.common.flashcards(fc) : null, qz ? pl.common.questions(qz) : null].filter(Boolean).join(" · ")}
+                      </span>
+                    </div>
+                    <span className={`tag ${tag.cls}`}>{tag.label}</span>
                   </div>
-                  <div className="btn-row">
-                    <button type="button" className="btn btn-small" disabled={!s.notes} onClick={() => onNotes(s.id)}>
+                  <div className="track track-thin" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={pl.common.mastered(pct)}>
+                    <div className="track-fill" style={{ width: `${pct}%`, background: color }} />
+                  </div>
+                  <div className="unit-actions">
+                    <button type="button" className="chip-btn" disabled={!s.notes} onClick={() => onNotes(s.id)}>
                       {pl.pack.notes}
                     </button>
-                    <button type="button" className="btn btn-small" disabled={!fc} onClick={() => onStudy("flashcards", s.id)}>
+                    <button type="button" className="chip-btn" disabled={!fc} onClick={() => onStudy("flashcards", s.id)}>
                       {pl.pack.flashcards}
                     </button>
-                    <button type="button" className="btn btn-small" disabled={!qz} onClick={() => onStudy("quiz", s.id)}>
+                    <button type="button" className="chip-btn chip-btn-accent" disabled={!qz} onClick={() => onStudy("quiz", s.id)}>
                       {pl.pack.quiz}
                     </button>
                   </div>
-                  <ProgressBar mastery={mastery(items, packProgress)} color={s.color} />
                 </li>
               );
             })}
