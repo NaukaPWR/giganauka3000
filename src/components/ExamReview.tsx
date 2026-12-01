@@ -1,6 +1,12 @@
+import { useState } from "react";
 import { pl } from "../i18n/pl";
+import { packFileUrl } from "../lib/api";
 import { formatNumber } from "../lib/mathcheck";
-import type { ExamResponse, Item, Pack } from "../lib/types";
+import { gradeFill } from "../lib/schematic";
+import type { ExamResponse, FillSchematicItem, HotspotItem, Item, Pack } from "../lib/types";
+import { resolveSymbol } from "../symbols/symbols";
+import { RegionShape } from "./questions/HotspotQuestion";
+import { SymbolIcon } from "./SymbolIcon";
 import type { ExamAnswer } from "../screens/Exam";
 import { Markdown } from "./Markdown";
 import { MathTex } from "./MathTex";
@@ -12,8 +18,52 @@ interface Props {
   answers: Record<string, ExamAnswer>;
 }
 
-function YourAnswer({ item, response, packDir }: { item: Item; response: ExamResponse; packDir: string }) {
+function HotspotPicture({ item, packDir, point }: { item: HotspotItem; packDir: string; point: { x: number; y: number } | null }) {
+  const [aspect, setAspect] = useState(1);
+  return (
+    <div className="picture picture-small">
+      <img
+        src={packFileUrl(packDir, item.image)}
+        alt=""
+        onLoad={(e) => e.currentTarget.naturalWidth && setAspect(e.currentTarget.naturalHeight / e.currentTarget.naturalWidth)}
+      />
+      <svg className="picture-overlay" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        {item.regions.map((r, i) => (r.correct ? <RegionShape key={i} region={r} aspect={aspect} className="region region-correct" /> : null))}
+      </svg>
+      {point && <span className="marker" style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }} aria-hidden="true" />}
+    </div>
+  );
+}
+
+function FillPicture({ item, pack, packDir, placed }: { item: FillSchematicItem; pack: Pack; packDir: string; placed: Record<string, string | null> }) {
+  const { correct } = gradeFill(item.slots, placed);
+  return (
+    <div className="picture picture-small">
+      <img src={packFileUrl(packDir, item.image)} alt="" />
+      {item.slots.map((slot, i) => {
+        const sym = placed[slot.id];
+        return (
+          <span
+            key={slot.id}
+            className={`slot filled ${correct[i] ? "slot-correct" : "slot-wrong"}`}
+            style={{ left: `${slot.x * 100}%`, top: `${slot.y * 100}%`, width: `${slot.w * 100}%`, height: `${slot.h * 100}%` }}
+          >
+            {sym ? <SymbolIcon symbol={resolveSymbol(sym, pack)} packDir={packDir} /> : <span className="slot-q">{i + 1}</span>}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function YourAnswer({ item, response, pack, packDir }: { item: Item; response: ExamResponse; pack: Pack; packDir: string }) {
   switch (response.type) {
+    case "hotspot":
+      return item.type === "hotspot" ? <HotspotPicture item={item} packDir={packDir} point={response} /> : null;
+    case "fill":
+      return item.type === "fill_schematic" ? <FillPicture item={item} pack={pack} packDir={packDir} placed={response.placed} /> : null;
+    case "sketch":
+      return <img className="review-drawing" src={response.drawing} alt={pl.quiz.yourDrawing} />;
     case "mcq":
       if (item.type !== "mcq") return null;
       return response.selected.length ? (
@@ -51,8 +101,14 @@ function YourAnswer({ item, response, packDir }: { item: Item; response: ExamRes
   }
 }
 
-function CorrectAnswer({ item, packDir }: { item: Item; packDir: string }) {
+function CorrectAnswer({ item, pack, packDir }: { item: Item; pack: Pack; packDir: string }) {
   switch (item.type) {
+    case "hotspot":
+      return <HotspotPicture item={item} packDir={packDir} point={null} />;
+    case "fill_schematic":
+      return <FillPicture item={item} pack={pack} packDir={packDir} placed={Object.fromEntries(item.slots.map((s) => [s.id, s.answer]))} />;
+    case "sketch":
+      return <img className="review-drawing" src={packFileUrl(packDir, item.reference)} alt={pl.quiz.reference} />;
     case "mcq":
       return (
         <ul className="review-list">
@@ -119,12 +175,12 @@ export function ExamReview({ pack, packDir, itemIds, answers }: Props) {
               <div className="review-cols">
                 <div>
                   <p className="feedback-label">{pl.exam.yourAnswer}</p>
-                  {a?.response ? <YourAnswer item={item} response={a.response} packDir={packDir} /> : <p className="muted">{pl.exam.noAnswer}</p>}
+                  {a?.response ? <YourAnswer item={item} response={a.response} pack={pack} packDir={packDir} /> : <p className="muted">{pl.exam.noAnswer}</p>}
                 </div>
                 {outcome !== "good" && (
                   <div>
                     <p className="feedback-label">{pl.exam.correctAnswer}</p>
-                    <CorrectAnswer item={item} packDir={packDir} />
+                    <CorrectAnswer item={item} pack={pack} packDir={packDir} />
                   </div>
                 )}
               </div>

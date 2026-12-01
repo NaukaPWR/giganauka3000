@@ -2,16 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { ExamReview } from "../components/ExamReview";
 import { CloseIcon } from "../components/Icons";
 import { Markdown } from "../components/Markdown";
+import { FillSchematicQuestion } from "../components/questions/FillSchematicQuestion";
 import { FormulaQuestion } from "../components/questions/FormulaQuestion";
+import { HotspotQuestion } from "../components/questions/HotspotQuestion";
 import { McqQuestion } from "../components/questions/McqQuestion";
 import { NumericQuestion } from "../components/questions/NumericQuestion";
 import { OpenQuestion } from "../components/questions/OpenQuestion";
 import { OrderQuestion } from "../components/questions/OrderQuestion";
+import { SketchQuestion } from "../components/questions/SketchQuestion";
 import { pl } from "../i18n/pl";
 import { finishExam, packFileUrl, startExam } from "../lib/api";
 import { badgeTitle } from "../lib/badges";
 import { formatDuration } from "../lib/exam";
-import type { ExamPlan, ExamResponse, ExamResult, Item, LoadedPack, OpenItem, Outcome } from "../lib/types";
+import type { ExamPlan, ExamResponse, ExamResult, Item, LoadedPack, OpenItem, Outcome, SketchItem } from "../lib/types";
 
 interface Props {
   loaded: LoadedPack;
@@ -44,7 +47,7 @@ export function Exam({ loaded, onFinished, onRetryWrong, onAgain, onBack }: Prop
   const [answers, setAnswers] = useState<Record<string, ExamAnswer>>({});
   const [written, setWritten] = useState<Record<string, string>>({});
   const [gradeIdx, setGradeIdx] = useState(0);
-  // Open answers written during the exam, self-graded before saving.
+  // Open answers and sketches made during the exam, self-graded before saving.
   const [toGrade, setToGrade] = useState<string[]>([]);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [startedAt, setStartedAt] = useState(0);
@@ -143,9 +146,10 @@ export function Exam({ loaded, onFinished, onRetryWrong, onAgain, onBack }: Prop
     advance(next, written);
   }
 
-  function submitOpen(id: string, text: string) {
-    const nextWritten = { ...written, [id]: text };
-    const next = { ...answers, [id]: { outcome: null, response: { type: "open" as const, text, checked: [] } } };
+  /** Open answer (text) or sketch (PNG data URL): stored now, self-graded after the exam. */
+  function submitWritten(id: string, value: string, response: ExamResponse) {
+    const nextWritten = { ...written, [id]: value };
+    const next = { ...answers, [id]: { outcome: null, response } };
     setWritten(nextWritten);
     setAnswers(next);
     advance(next, nextWritten);
@@ -294,7 +298,7 @@ export function Exam({ loaded, onFinished, onRetryWrong, onAgain, onBack }: Prop
 
   if (phase === "grading") {
     const id = toGrade[gradeIdx];
-    const item = byId.get(id) as OpenItem;
+    const item = byId.get(id) as OpenItem | SketchItem;
     return (
       <main className="study">
         <header className="study-head">
@@ -309,14 +313,11 @@ export function Exam({ loaded, onFinished, onRetryWrong, onAgain, onBack }: Prop
           <div className="question-text">
             <Markdown source={item.q} packDir={dir} />
           </div>
-          <OpenQuestion
-            item={item}
-            packDir={dir}
-            answered={null}
-            mode="grade"
-            initialText={written[id] ?? ""}
-            onAnswer={(o, r) => gradeOpen(id, o, r)}
-          />
+          {item.type === "sketch" ? (
+            <SketchQuestion item={item} packDir={dir} answered={null} mode="grade" initialDrawing={written[id]} onAnswer={(o, r) => gradeOpen(id, o, r)} />
+          ) : (
+            <OpenQuestion item={item} packDir={dir} answered={null} mode="grade" initialText={written[id] ?? ""} onAnswer={(o, r) => gradeOpen(id, o, r)} />
+          )}
         </article>
       </main>
     );
@@ -376,7 +377,9 @@ export function Exam({ loaded, onFinished, onRetryWrong, onAgain, onBack }: Prop
             <Markdown source={item.q} packDir={dir} />
           </div>
         )}
-        {item.image && <img className="question-image" src={packFileUrl(dir, item.image)} alt="" />}
+        {item.image && item.type !== "hotspot" && item.type !== "fill_schematic" && (
+          <img className="question-image" src={packFileUrl(dir, item.image)} alt="" />
+        )}
 
         {item.type === "mcq" && <McqQuestion item={item} packDir={dir} {...common} onAnswer={(o, r) => submit(id, o, r)} />}
         {item.type === "order" && <OrderQuestion item={item} packDir={dir} {...common} onAnswer={(o, r) => submit(id, o, r)} />}
@@ -390,7 +393,21 @@ export function Exam({ loaded, onFinished, onRetryWrong, onAgain, onBack }: Prop
             mode="write"
             initialText={written[id] ?? ""}
             onAnswer={() => {}}
-            onWrite={(text) => submitOpen(id, text)}
+            onWrite={(text) => submitWritten(id, text, { type: "open", text, checked: [] })}
+          />
+        )}
+        {item.type === "hotspot" && <HotspotQuestion item={item} packDir={dir} {...common} onAnswer={(o, r) => submit(id, o, r)} />}
+        {item.type === "fill_schematic" && (
+          <FillSchematicQuestion item={item} pack={pack} packDir={dir} {...common} onAnswer={(o, r) => submit(id, o, r)} />
+        )}
+        {item.type === "sketch" && (
+          <SketchQuestion
+            item={item}
+            packDir={dir}
+            {...common}
+            mode="write"
+            onAnswer={() => {}}
+            onWrite={(drawing) => submitWritten(id, drawing, { type: "sketch", drawing, checked: [] })}
           />
         )}
 

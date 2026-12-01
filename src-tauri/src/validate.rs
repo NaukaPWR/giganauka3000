@@ -7,6 +7,13 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 
 const SCHEMA_SRC: &str = include_str!("../../schema/pack.schema.json");
+const SYMBOLS_SRC: &str = include_str!("../../schema/symbols.json");
+
+/// Ids of the built-in symbol library.
+static BUILTIN_SYMBOLS: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    let lib: Value = serde_json::from_str(SYMBOLS_SRC).expect("bundled symbols.json is valid JSON");
+    lib["symbols"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default()
+});
 
 static VALIDATOR: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
     let schema: Value = serde_json::from_str(SCHEMA_SRC).expect("bundled schema is valid JSON");
@@ -33,6 +40,16 @@ pub enum IssueKind {
     FormulaChars,
     /// formula: `answer` uses names that are neither variables nor known functions; `detail` lists them.
     FormulaSymbols,
+    /// hotspot: no region is marked correct.
+    NoCorrectRegion,
+    /// A rectangle region or slot reaches outside the picture.
+    OutsidePicture,
+    /// fill_schematic: symbol neither built in nor defined in `symbols`; `detail` is the id.
+    UnknownSymbol,
+    /// fill_schematic: a slot's answer is not offered in the palette; `detail` is the slot id.
+    AnswerNotInPalette,
+    /// fill_schematic: two slots share an id; `detail` is the id.
+    DuplicateSlotId,
     /// exam.grading: the first threshold must start at 0%.
     GradingStart,
     /// exam.grading: thresholds must strictly increase; `detail` is the grade out of order.
@@ -114,6 +131,12 @@ fn check_formula(expr: &str, variables: &serde_json::Map<String, Value>) -> Opti
     }
 }
 
+/// A rectangle (`x`, `y`, `w`, `h` as fractions) that does not fit in the picture.
+fn outside(r: &Value) -> bool {
+    let f = |k: &str| r[k].as_f64().unwrap_or_default();
+    f("x") + f("w") > 1.0001 || f("y") + f("h") > 1.0001
+}
+
 /// Validates `pack.json` against the schema and checks references to `files` (paths inside the pack).
 pub fn validate_pack(pack: &Value, files: &HashSet<String>) -> Vec<Issue> {
     let mut issues: Vec<Issue> = Vec::new();
@@ -190,6 +213,38 @@ pub fn validate_pack(pack: &Value, files: &HashSet<String>) -> Vec<Issue> {
                 }
                 if let Some((kind, detail)) = check_formula(it["answer"].as_str().unwrap_or_default(), variables) {
                     issues.push(Issue::new(kind, format!("{at}.answer"), Some(detail)));
+                }
+            }
+            Some("hotspot") => {
+                let regions = it["regions"].as_array().map(Vec::as_slice).unwrap_or_default();
+                if !regions.iter().any(|r| r["correct"].as_bool() == Some(true)) {
+                    issues.push(Issue::new(IssueKind::NoCorrectRegion, format!("{at}.regions"), None));
+                }
+                for (j, r) in regions.iter().enumerate() {
+                    if r["shape"] == "rect" && outside(r) {
+                        issues.push(Issue::new(IssueKind::OutsidePicture, format!("{at}.regions[{j}]"), None));
+                    }
+                }
+            }
+            Some("fill_schematic") => {
+                let palette: Vec<&str> = it["palette"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                for p in &palette {
+                    if !BUILTIN_SYMBOLS.contains(*p) && pack["symbols"].get(*p).is_none() {
+                        issues.push(Issue::new(IssueKind::UnknownSymbol, format!("{at}.palette"), Some((*p).to_string())));
+                    }
+                }
+                let mut slot_ids = HashSet::new();
+                for (j, slot) in it["slots"].as_array().into_iter().flatten().enumerate() {
+                    let sid = slot["id"].as_str().unwrap_or_default();
+                    if !slot_ids.insert(sid) {
+                        issues.push(Issue::new(IssueKind::DuplicateSlotId, format!("{at}.slots[{j}]"), Some(sid.to_string())));
+                    }
+                    if !palette.contains(&slot["answer"].as_str().unwrap_or_default()) {
+                        issues.push(Issue::new(IssueKind::AnswerNotInPalette, format!("{at}.slots[{j}]"), Some(sid.to_string())));
+                    }
+                    if outside(slot) {
+                        issues.push(Issue::new(IssueKind::OutsidePicture, format!("{at}.slots[{j}]"), None));
+                    }
                 }
             }
             Some("sketch") => {
@@ -273,6 +328,32 @@ mod tests {
         p["items"][1]["answer"] = json!("U == I");
         let issues = validate_pack(&p, &HashSet::new());
         assert!(issues.iter().any(|i| i.kind == IssueKind::FormulaChars), "{issues:?}");
+    }
+
+    #[test]
+    fn picture_questions_are_checked() {
+        let mut p = minimal();
+        p["symbols"] = json!({ "moj": { "label": "Mój", "image": "assets/moj.svg" } });
+        let items = p["items"].as_array_mut().unwrap();
+        items.push(json!({ "id": "h", "section": "a", "type": "hotspot", "q": "?", "image": "assets/x.svg",
+            "regions": [{ "shape": "rect", "x": 0.9, "y": 0, "w": 0.2, "h": 0.1, "correct": false }] }));
+        items.push(json!({ "id": "f", "section": "a", "type": "fill_schematic", "q": "?", "image": "assets/x.svg",
+            "palette": ["rezystor", "moj", "nieznany"],
+            "slots": [{ "id": "s1", "x": 0, "y": 0, "w": 0.1, "h": 0.1, "answer": "moj" },
+                      { "id": "s1", "x": 0, "y": 0, "w": 0.1, "h": 0.1, "answer": "cewka" }] }));
+        let files: HashSet<String> = ["assets/x.svg", "assets/moj.svg"].iter().map(|s| s.to_string()).collect();
+        let found: Vec<_> = validate_pack(&p, &files).into_iter().map(|i| (i.kind, i.detail)).collect();
+        for want in [
+            (IssueKind::NoCorrectRegion, None),
+            (IssueKind::OutsidePicture, None),
+            (IssueKind::UnknownSymbol, Some("nieznany".to_string())),
+            (IssueKind::DuplicateSlotId, Some("s1".to_string())),
+            (IssueKind::AnswerNotInPalette, Some("s1".to_string())),
+        ] {
+            assert!(found.contains(&want), "missing {want:?} in {found:?}");
+        }
+        // "rezystor" (built in) and "moj" (pack) are fine.
+        assert!(!found.iter().any(|(k, d)| *k == IssueKind::UnknownSymbol && d.as_deref() != Some("nieznany")));
     }
 
     #[test]

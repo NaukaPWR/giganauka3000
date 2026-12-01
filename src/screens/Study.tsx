@@ -2,11 +2,14 @@ import { useRef, useState, type CSSProperties } from "react";
 import { AlertIcon, ArrowRightIcon, CheckIcon, CloseIcon, TildeIcon } from "../components/Icons";
 import { Markdown } from "../components/Markdown";
 import { FlashcardView } from "../components/questions/FlashcardView";
+import { FillSchematicQuestion } from "../components/questions/FillSchematicQuestion";
 import { FormulaQuestion } from "../components/questions/FormulaQuestion";
+import { HotspotQuestion } from "../components/questions/HotspotQuestion";
 import { McqQuestion } from "../components/questions/McqQuestion";
 import { NumericQuestion } from "../components/questions/NumericQuestion";
 import { OpenQuestion } from "../components/questions/OpenQuestion";
 import { OrderQuestion } from "../components/questions/OrderQuestion";
+import { SketchQuestion } from "../components/questions/SketchQuestion";
 import { pl } from "../i18n/pl";
 import { packFileUrl, recordAnswer } from "../lib/api";
 import { boxCounts, daysBetween, previewDue, reviewQueue } from "../lib/progress";
@@ -47,6 +50,9 @@ function buildQueue(items: Item[], mode: StudyMode, progress: Record<string, Ite
   }
   return shuffled(selectItems(items, mode, sectionId, itemIds));
 }
+
+/** Types that show their picture themselves (as the answer area). */
+const PICTURE_TYPES: ReadonlySet<string> = new Set(["hotspot", "fill_schematic"]);
 
 /** Correct answers in a row at the end of the session so far (skips do not break it). */
 function goodInARow(results: SessionResult[]): number {
@@ -240,7 +246,7 @@ export function Study({ loaded, mode, sectionId, itemIds, progress, today, onRec
               <Markdown source={item.q} packDir={dir} />
             </div>
           )}
-          {item.image && SUPPORTED_TYPES.has(item.type) && (
+          {item.image && !PICTURE_TYPES.has(item.type) && (
             <img className="question-image" src={packFileUrl(dir, item.image)} alt="" />
           )}
 
@@ -249,6 +255,11 @@ export function Study({ loaded, mode, sectionId, itemIds, progress, today, onRec
           {item.type === "open" && <OpenQuestion item={item} packDir={dir} answered={answered} onAnswer={answer} />}
           {item.type === "formula" && <FormulaQuestion item={item} answered={answered} onAnswer={answer} />}
           {item.type === "numeric" && <NumericQuestion item={item} answered={answered} onAnswer={answer} />}
+          {item.type === "hotspot" && <HotspotQuestion item={item} packDir={dir} answered={answered} onAnswer={answer} />}
+          {item.type === "fill_schematic" && (
+            <FillSchematicQuestion item={item} pack={pack} packDir={dir} answered={answered} onAnswer={answer} />
+          )}
+          {item.type === "sketch" && <SketchQuestion item={item} packDir={dir} answered={answered} onAnswer={answer} />}
           {!SUPPORTED_TYPES.has(item.type) && (
             <div className="coming-soon">
               <span className="tag tag-xp">{pl.quiz.comingSoonTitle}</span>

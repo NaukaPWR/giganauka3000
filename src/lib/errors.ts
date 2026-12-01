@@ -32,6 +32,16 @@ export function issueMessage(issue: Issue): string {
       return t.issue.gradingStart(issue.at);
     case "gradingOrder":
       return t.issue.gradingOrder(issue.at, d);
+    case "noCorrectRegion":
+      return t.issue.noCorrectRegion(issue.at);
+    case "outsidePicture":
+      return t.issue.outsidePicture(issue.at);
+    case "unknownSymbol":
+      return t.issue.unknownSymbol(issue.at, d);
+    case "answerNotInPalette":
+      return t.issue.answerNotInPalette(issue.at, d);
+    case "duplicateSlotId":
+      return t.issue.duplicateSlotId(issue.at, d);
   }
 }
 

@@ -45,7 +45,7 @@ Status: zatwierdzone założenia, format paczki v1 · 30.11.2026
 ```
 
 Biblioteki: KaTeX (wzory), markdown-it (notatki), math.js (równoważność wzorów),
-canvas/Konva (szkic, schematy), SQLite w rdzeniu Rust (`rusqlite`, plik `study.db`), `keyring` (token).
+zwykły `<canvas>` (szkic), SQLite w rdzeniu Rust (`rusqlite`, plik `study.db`), `keyring` (token).
 
 ## 3. Format paczki `.gnpack`
 
@@ -113,8 +113,8 @@ opcjonalnie `image`, `explain`, `tags`, `difficulty` (1–3), `exam` (bool: czy 
 | `numeric` | `answer`, `unit`, `tolerance` (względna, np. 0.02), opcj. `absTolerance`, `solution` | auto |
 | `order` | `steps[]` w poprawnej kolejności (aplikacja miesza) | auto: porównanie po treści kroków (identyczne kroki są wymienne) |
 | `hotspot` | `image`, `regions[]` (rect/circle/polygon, `correct`) | auto: trafienie kliknięciem w obszar |
-| `fill_schematic` | `image`, `palette[]`, `slots[]` (`x,y,w,h,answer`) | auto: każda luka osobno, wynik częściowy |
-| `sketch` | `reference` (obrazek wzorca), opcj. `background` | rysujesz → nakładka wzorca → samoocena |
+| `fill_schematic` | `image`, `palette[]`, `slots[]` (`x,y,w,h,answer`) | auto: każda luka osobno; wszystkie dobrze = dobrze, co najmniej połowa = prawie, mniej = źle |
+| `sketch` | `reference` (obrazek wzorca), opcj. `background`, `checklist[]` | rysujesz → nakładka wzorca (przezroczystość albo obok) → samoocena; na kolosie oceniany po oddaniu, jak `open` |
 
 Przykłady:
 
@@ -135,7 +135,7 @@ Przykłady:
   ] }
 ```
 
-Biblioteka symboli elementów (`palette`) jest wbudowana w aplikację, a lista id jest w `schema/symbols.json`
+Biblioteka symboli elementów (`palette`) jest wbudowana w aplikację (rysunki w `src/symbols/builtin.ts`), a lista id i nazw jest w `schema/symbols.json`
 (rezystor, cewka, kondensator, źródła, transformator, łączniki, zabezpieczenia, falownik, moduł PV…).
 Paczka może dodać własne symbole w polu `symbols` (id → `label` + obrazek z `assets/`).
 

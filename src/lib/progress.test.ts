@@ -6,10 +6,10 @@ const st = (box: number, due: string): ItemState => ({ box, due, attempts: 1, go
 const items = (n: number, type: ItemType = "mcq") => Array.from({ length: n }, (_, i) => ({ id: `q${i}`, type }));
 
 describe("mastery", () => {
-  it("averages box positions and skips unsupported types", () => {
+  it("averages box positions (new = 0, box 5 = 1)", () => {
     const list = [...items(2), { id: "h", type: "hotspot" as ItemType }];
-    expect(mastery(list, undefined)).toEqual({ done: 0, total: 2, ratio: 0 });
-    expect(mastery(list, { q0: st(5, "2026-12-20"), q1: st(3, "2026-12-05") })).toEqual({ done: 1, total: 2, ratio: 0.75 });
+    expect(mastery(list, undefined)).toEqual({ done: 0, total: 3, ratio: 0 });
+    expect(mastery(list, { q0: st(5, "2026-12-20"), q1: st(3, "2026-12-05") })).toEqual({ done: 1, total: 3, ratio: 0.5 });
   });
 });
 

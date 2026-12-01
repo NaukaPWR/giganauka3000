@@ -2422,6 +2422,280 @@ kbd {
   font-weight: 700;
 }
 
+/* ---------- M5: pictures, schematics, sketches ---------- */
+
+.picture {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: #fff;
+  overflow: hidden;
+  user-select: none;
+}
+
+.picture > img {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+}
+
+.picture-active {
+  cursor: crosshair;
+}
+
+.picture-small > img {
+  max-height: 220px;
+}
+
+.picture-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.region {
+  fill: none;
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.region-correct {
+  fill: rgba(63, 125, 88, 0.15);
+  stroke: var(--good);
+}
+
+.region-wrong {
+  fill: rgba(179, 58, 46, 0.12);
+  stroke: var(--bad);
+  stroke-dasharray: 6 4;
+}
+
+.marker {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent), 0 2px 6px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
+.marker-good {
+  background: var(--good);
+  box-shadow: 0 0 0 2px var(--good), 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.marker-bad {
+  background: var(--bad);
+  box-shadow: 0 0 0 2px var(--bad), 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.picture-note {
+  text-align: center;
+}
+
+.slot {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  border: 2px dashed var(--accent);
+  border-radius: 8px;
+  background: rgba(255, 253, 249, 0.92);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.slot.filled {
+  border-style: solid;
+  border-color: var(--border-strong);
+  background: #fff;
+}
+
+.slot.over {
+  border-color: var(--accent);
+  background: var(--accent-light);
+}
+
+.slot:disabled {
+  cursor: default;
+}
+
+.slot-correct {
+  border-color: var(--good) !important;
+  background: var(--good-bg) !important;
+}
+
+.slot-wrong {
+  border-color: var(--bad) !important;
+  background: var(--bad-bg) !important;
+}
+
+.slot .symbol-icon {
+  width: 100%;
+  height: 100%;
+}
+
+.slot-q {
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.symbol-icon {
+  display: block;
+  width: 64px;
+  height: 48px;
+  object-fit: contain;
+}
+
+.palette {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 12px 0 4px;
+}
+
+.palette-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 112px;
+  padding: 10px 8px 8px;
+  border: 2px solid var(--border-option);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: grab;
+  touch-action: none;
+}
+
+.palette-tile:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.palette-tile.selected {
+  border-color: var(--accent);
+  background: #fdf3ee;
+}
+
+.palette-tile.dragging {
+  position: relative;
+  z-index: 5;
+  box-shadow: var(--shadow);
+  cursor: grabbing;
+}
+
+.palette-label {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.sketch-tools,
+.sketch-reveal-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sketch-reveal-tools {
+  margin: 12px 0 0;
+  gap: 18px;
+}
+
+.sketch-tools .chip-btn[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.sketch-wrap {
+  display: grid;
+  gap: 12px;
+}
+
+.sketch-side {
+  grid-template-columns: 1fr 1fr;
+}
+
+.sketch-board {
+  position: relative;
+  width: 100%;
+  max-width: 640px;
+  justify-self: center;
+  border: 2px solid var(--border-option);
+  border-radius: var(--radius);
+  background: #fff;
+  overflow: hidden;
+}
+
+.sketch-canvas {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  color: var(--text);
+  touch-action: none;
+}
+
+.sketch-canvas.tool-pen {
+  cursor: crosshair;
+}
+
+.sketch-canvas.tool-eraser {
+  cursor: cell;
+}
+
+.sketch-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.sketch-reference {
+  mix-blend-mode: multiply;
+}
+
+.sketch-side-ref {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.sketch-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+}
+
+.sketch-slider input {
+  accent-color: var(--accent);
+}
+
+.review-drawing {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+
 /* ---------- small windows ---------- */
 
 @media (max-width: 860px) {

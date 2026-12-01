@@ -8,7 +8,7 @@ Pełna specyfikacja: **`docs/SPEC.md`**. Czytaj ją przed każdym nowym etapem.
 
 - Tauri 2 (Rust) w `src-tauri/`
 - React + TypeScript + Vite w `src/`
-- KaTeX, markdown-it, math.js, Konva (kolejne etapy, nie instaluj na zapas)
+- KaTeX, markdown-it, math.js; szkic na zwykłym `<canvas>` (bez Konvy, którą można rozważyć dopiero przy edytorze w M6)
 - SQLite przez `rusqlite` w rdzeniu Rust (od M3, plik `study.db` w katalogu danych aplikacji); interfejs nie wykonuje SQL, tylko woła komendy
 
 ## Komendy
@@ -58,3 +58,4 @@ docs/SPEC.md      specyfikacja
 - [x] M2 Wzory i liczby: `formula` z równoważnością przez math.js, `numeric` z tolerancją i wykrywaniem przedrostka, kontrola wzorów przy imporcie
 - [x] M3 Powtórki + grywalizacja: Leitner w SQLite, XP i poziomy, seria dni, cel dnia, odznaki, ekran „Postępy”, migracja z `progress.json`
 - [x] M4 Symulacja kolosa: losowanie z wagami działów, zegar, pomijanie na koniec, samoocena otwartych, ocena PWr w rdzeniu, przegląd błędów, historia, odznaki kolosa
+- [x] M5 Schematy: `hotspot`, `fill_schematic` z oceną częściową, `sketch` na canvasie, 42 symbole wbudowane, kontrole symboli i obszarów przy imporcie

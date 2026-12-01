@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 /// Types that can appear in an exam when the pack does not list `exam.types`
 /// (all but flashcard and sketch, as in tools/validate_pack.py).
 const DEFAULT_EXAM_TYPES: [&str; 7] = ["mcq", "open", "formula", "numeric", "order", "hotspot", "fill_schematic"];
-/// Types the app can already grade. Keep in sync with SUPPORTED_TYPES in src/lib/types.ts
-/// (hotspot and fill_schematic join in M5).
-const GRADABLE_TYPES: [&str; 5] = ["mcq", "open", "formula", "numeric", "order"];
+/// Types the app can grade in an exam (open and sketch are self-graded after it).
+/// Keep in sync with SUPPORTED_TYPES in src/lib/types.ts.
+const GRADABLE_TYPES: [&str; 8] = ["mcq", "open", "formula", "numeric", "order", "hotspot", "fill_schematic", "sketch"];
 
 /// Used when the pack has no `exam` section.
 pub const DEFAULT_QUESTIONS: usize = 20;
@@ -213,13 +213,15 @@ mod tests {
     }
 
     #[test]
-    fn eligibility_skips_flashcards_ungradable_and_excluded_items() {
+    fn eligibility_skips_flashcards_and_excluded_items() {
         let p = pack(Value::Null);
         let cfg = config(&p);
         assert!(!cfg.from_pack);
         let ids: Vec<String> = eligible(&p, &cfg).into_iter().map(|(id, _)| id).collect();
-        assert_eq!(ids.len(), 14);
-        assert!(!ids.iter().any(|i| i == "f" || i == "h" || i == "x"));
+        // Default types: everything but flashcards and sketches; the hotspot counts now.
+        assert_eq!(ids.len(), 15);
+        assert!(ids.iter().any(|i| i == "h"));
+        assert!(!ids.iter().any(|i| i == "f" || i == "x"));
 
         let p = pack(json!({ "questions": 5, "timeMinutes": 10, "types": ["numeric"], "grading": [{ "minPercent": 0, "grade": "2.0" }] }));
         let cfg = config(&p);
@@ -239,7 +241,7 @@ mod tests {
         assert_eq!(uniq.len(), 8);
         // Asking for more than exists returns all of them.
         let cfg = Config { questions: 99, ..cfg };
-        assert_eq!(draw(&el, &cfg, &mut Rng::new(2)).len(), 14);
+        assert_eq!(draw(&el, &cfg, &mut Rng::new(2)).len(), el.len());
     }
 
     #[test]

@@ -12,7 +12,17 @@ export type ItemType =
   | "sketch";
 
 /** Types the app can study so far; the rest are shown as "coming soon". */
-export const SUPPORTED_TYPES: ReadonlySet<ItemType> = new Set(["mcq", "flashcard", "open", "order", "formula", "numeric"]);
+export const SUPPORTED_TYPES: ReadonlySet<ItemType> = new Set([
+  "mcq",
+  "flashcard",
+  "open",
+  "order",
+  "formula",
+  "numeric",
+  "hotspot",
+  "fill_schematic",
+  "sketch",
+]);
 
 interface ItemBase {
   id: string;
@@ -74,11 +84,56 @@ export interface NumericItem extends ItemBase {
   solution?: string;
 }
 
-export interface UnsupportedItem extends ItemBase {
-  type: "hotspot" | "fill_schematic" | "sketch";
+/** Coordinates are fractions of the image width (x, w, cx, r) and height (y, h, cy). */
+export type Region =
+  | { shape: "rect"; correct: boolean; label?: string; x: number; y: number; w: number; h: number }
+  | { shape: "circle"; correct: boolean; label?: string; cx: number; cy: number; r: number }
+  | { shape: "polygon"; correct: boolean; label?: string; points: [number, number][] };
+
+export interface HotspotItem extends ItemBase {
+  type: "hotspot";
+  q: string;
+  image: string;
+  regions: Region[];
 }
 
-export type Item = McqItem | FlashcardItem | OpenItem | OrderItem | FormulaItem | NumericItem | UnsupportedItem;
+export interface Slot {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Symbol id */
+  answer: string;
+}
+
+export interface FillSchematicItem extends ItemBase {
+  type: "fill_schematic";
+  q: string;
+  image: string;
+  /** Symbol ids offered to the student */
+  palette: string[];
+  slots: Slot[];
+}
+
+export interface SketchItem extends ItemBase {
+  type: "sketch";
+  q: string;
+  reference: string;
+  background?: string;
+  checklist?: string[];
+}
+
+export type Item =
+  | McqItem
+  | FlashcardItem
+  | OpenItem
+  | OrderItem
+  | FormulaItem
+  | NumericItem
+  | HotspotItem
+  | FillSchematicItem
+  | SketchItem;
 
 export interface Section {
   id: string;
@@ -97,11 +152,19 @@ export interface PackMeta {
   description?: string;
 }
 
+export interface PackSymbol {
+  label: string;
+  /** Path inside the pack, e.g. assets/falownik.svg */
+  image: string;
+}
+
 export interface Pack {
   format: "giganauka/1";
   meta: PackMeta;
   sections: Section[];
   items: Item[];
+  /** Pack's own schematic symbols (id → label + image); added to the built-in library. */
+  symbols?: Record<string, PackSymbol>;
 }
 
 export interface ItemRef {
@@ -225,7 +288,10 @@ export type ExamResponse =
   | { type: "order"; arranged: string[] }
   | { type: "formula"; text: string; tex: string | null }
   | { type: "numeric"; text: string; value: number }
-  | { type: "open"; text: string; checked: boolean[] };
+  | { type: "open"; text: string; checked: boolean[] }
+  | { type: "hotspot"; x: number; y: number }
+  | { type: "fill"; placed: Record<string, string | null> }
+  | { type: "sketch"; drawing: string; checked: boolean[] };
 
 export interface DayActivity {
   day: string;
@@ -247,7 +313,12 @@ export type IssueKind =
   | "formulaChars"
   | "formulaSymbols"
   | "gradingStart"
-  | "gradingOrder";
+  | "gradingOrder"
+  | "noCorrectRegion"
+  | "outsidePicture"
+  | "unknownSymbol"
+  | "answerNotInPalette"
+  | "duplicateSlotId";
 
 export interface Issue {
   kind: IssueKind;
