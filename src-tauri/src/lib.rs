@@ -1,5 +1,6 @@
 mod drafts;
 mod packs;
+mod social;
 mod study;
 mod validate;
 
@@ -19,6 +20,49 @@ struct AppState {
     packs: PackStore,
     study: StudyStore,
     drafts: DraftStore,
+    social: std::sync::Arc<social::Social>,
+}
+
+// ------------------------------------------------------------------ friends: GitHub sign-in
+
+use social::auth::{AuthError, DeviceCode};
+use social::SocialStatus;
+
+/// Runs blocking network work off the async runtime.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, AuthError> + Send + 'static) -> Result<T, AuthError> {
+    tauri::async_runtime::spawn_blocking(f).await.unwrap_or_else(|e| Err(AuthError::Network { detail: e.to_string() }))
+}
+
+#[tauri::command]
+async fn social_status(state: State<'_, AppState>) -> Result<SocialStatus, AuthError> {
+    let social = state.social.clone();
+    blocking(move || social.status()).await
+}
+
+/// Starts the device flow: returns the code to type on github.com/login/device.
+#[tauri::command]
+async fn auth_start(state: State<'_, AppState>) -> Result<DeviceCode, AuthError> {
+    let social = state.social.clone();
+    blocking(move || social.start_login()).await
+}
+
+/// Waits until the code is confirmed on github.com, then stores the tokens in the keychain.
+#[tauri::command]
+async fn auth_wait(state: State<'_, AppState>) -> Result<SocialStatus, AuthError> {
+    let social = state.social.clone();
+    blocking(move || social.finish_login()).await
+}
+
+#[tauri::command]
+async fn auth_cancel(state: State<'_, AppState>) -> Result<(), AuthError> {
+    state.social.cancel_login();
+    Ok(())
+}
+
+#[tauri::command]
+async fn auth_logout(state: State<'_, AppState>) -> Result<(), AuthError> {
+    let social = state.social.clone();
+    blocking(move || social.logout()).await
 }
 
 fn today() -> String {
@@ -260,7 +304,7 @@ pub fn run() {
             let drafts = DraftStore::new(data.join("drafts"))?;
             let study = StudyStore::open(&data.join("study.db"), Some(&data.join("progress.json")))
                 .map_err(|e| format!("cannot open study database: {e:?}"))?;
-            app.manage(AppState { packs, study, drafts });
+            app.manage(AppState { packs, study, drafts, social: std::sync::Arc::new(social::Social::default()) });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -283,7 +327,12 @@ pub fn run() {
             draft_add_asset,
             draft_read_note,
             draft_write_note,
-            export_draft
+            export_draft,
+            social_status,
+            auth_start,
+            auth_wait,
+            auth_cancel,
+            auth_logout
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

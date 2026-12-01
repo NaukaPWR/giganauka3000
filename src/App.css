@@ -3319,3 +3319,27 @@ textarea.input {
     padding: 24px;
   }
 }
+
+/* ---------- M6.5: friends ---------- */
+
+.device-code {
+  align-items: center;
+  text-align: center;
+}
+
+.device-code-value {
+  margin: 4px 0;
+  font-family: var(--font-mono);
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+  user-select: all;
+}
+
+.friends-user {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+}

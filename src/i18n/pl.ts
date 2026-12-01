@@ -24,7 +24,7 @@ export const pl = {
     streak: (n: number) => count(n, "dzień", "dni", "dni"),
     levelHint: (level: number, into: number, size: number) => `Poziom ${level}: ${into} z ${size} XP do następnego`,
     streakHint: "Dni nauki z rzędu. Jeden opuszczony dzień w tygodniu nie przerywa serii.",
-    nav: { library: "Biblioteka", stats: "Postępy", editor: "Edytor" },
+    nav: { library: "Biblioteka", stats: "Postępy", friends: "Znajomi", editor: "Edytor" },
     navLabel: "Główne",
   },
 
@@ -566,6 +566,41 @@ export const pl = {
       failed: "Eksport się nie udał.",
       close: "Zamknij",
     },
+  },
+
+  friends: {
+    title: "Znajomi",
+    intro: "Zobacz, jak idzie znajomym z roku: ranking tygodnia, serie dni i wspólne paczki. Logujesz się kontem GitHub z organizacji NaukaPWR.",
+    privacy: "Twoje postępy wysyłamy dopiero, gdy sam(a) to włączysz, i tylko podsumowanie: poziom, XP, serię, odznaki i opanowanie paczek. Nigdy odpowiedzi ani treści pytań.",
+    login: "Zaloguj przez GitHub",
+    starting: "Łączę się z GitHubem…",
+    codeTitle: "Wpisz ten kod na GitHubie",
+    codeSteps: "Otwórz stronę logowania, wklej kod i zatwierdź dostęp dla aplikacji giganauka3000.",
+    copy: "Kopiuj kod",
+    copied: "Skopiowano",
+    openGitHub: "Otwórz github.com/login/device",
+    waiting: "Czekam na potwierdzenie na GitHubie…",
+    cancel: "Anuluj",
+    loggedInAs: (name: string, login: string) => (name ? `Zalogowano jako ${name} (@${login})` : `Zalogowano jako @${login}`),
+    accessWrite: (group: string) => `Masz dostęp do grupy ${group}.`,
+    accessRead: (group: string) =>
+      `Masz tylko odczyt w ${group}, więc nie zapiszesz swoich postępów. Poproś o dodanie do zespołu „znajomi” z prawem zapisu.`,
+    accessNone: (group: string) =>
+      `Nie masz dostępu do ${group}. Poproś o zaproszenie do organizacji NaukaPWR i zespołu „znajomi”.`,
+    offline: "Brak połączenia z GitHubem. Spróbuję ponownie później.",
+    logout: "Wyloguj",
+    logoutHint: "Wylogowanie usuwa token z tego komputera. Dostęp aplikacji możesz też cofnąć w ustawieniach GitHuba.",
+    retry: "Spróbuj ponownie",
+    comingSoon: "Ranking, serie i wspólne paczki pojawią się tu w kolejnym kroku.",
+    errors: {
+      network: "Nie udało się połączyć z GitHubem. Sprawdź internet.",
+      denied: "Dostęp nie został zatwierdzony na GitHubie.",
+      expired: "Kod wygasł. Zacznij logowanie jeszcze raz.",
+      cancelled: "Logowanie przerwane.",
+      noPendingLogin: "Zacznij logowanie jeszcze raz.",
+      gitHub: "GitHub odpowiedział nieoczekiwanie. Spróbuj za chwilę.",
+      keychain: "System nie pozwolił zapisać tokenu w pęku kluczy.",
+    } as Record<string, string>,
   },
 
   stats: {

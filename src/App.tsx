@@ -14,6 +14,7 @@ import { Library, type ImportState } from "./screens/Library";
 import { Notes } from "./screens/Notes";
 import { PackView, type StudyMode } from "./screens/PackView";
 import { StatsScreen } from "./screens/StatsScreen";
+import { FriendsScreen } from "./screens/FriendsScreen";
 import { DraftEditor } from "./editor/DraftEditor";
 import { EditorHome } from "./editor/EditorHome";
 import { Study } from "./screens/Study";
@@ -23,6 +24,7 @@ export type Route =
   | { name: "library" }
   | { name: "stats" }
   | { name: "editor" }
+  | { name: "friends" }
   | { name: "draft"; key: string }
   | { name: "pack"; packId: string }
   | { name: "notes"; packId: string; sectionId: string }
@@ -195,6 +197,9 @@ function App() {
     case "stats":
       screen = <StatsScreen packs={packs ?? []} study={study} />;
       break;
+    case "friends":
+      screen = <FriendsScreen />;
+      break;
     case "editor":
       screen = <EditorHome packs={packs ?? []} onOpen={(key) => setRoute({ name: "draft", key })} />;
       break;
@@ -263,7 +268,7 @@ function App() {
   }
 
   const backTarget: Route | null =
-    route.name === "library" || route.name === "stats" || route.name === "editor"
+    route.name === "library" || route.name === "stats" || route.name === "editor" || route.name === "friends"
       ? null
       : route.name === "draft"
         ? { name: "editor" }
@@ -277,7 +282,13 @@ function App() {
       {route.name !== "study" && route.name !== "exam" && (
         <TopBar
           stats={study?.stats ?? null}
-          nav={backTarget ? undefined : route.name === "stats" ? "stats" : route.name === "editor" ? "editor" : "library"}
+          nav={
+            backTarget
+              ? undefined
+              : route.name === "stats" || route.name === "editor" || route.name === "friends"
+                ? route.name
+                : "library"
+          }
           onNavigate={(to) => setRoute({ name: to } as Route)}
           onBack={backTarget ? () => setRoute(backTarget) : undefined}
           backLabel={

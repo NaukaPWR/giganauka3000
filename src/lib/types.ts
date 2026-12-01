@@ -326,6 +326,39 @@ export interface LoadedDraft {
   issues: Issue[];
 }
 
+export interface GitHubUser {
+  login: string;
+  name: string | null;
+}
+
+export type GroupAccess = "write" | "read" | "none";
+
+export interface SocialStatus {
+  /** owner/repo of the group's progress repository */
+  group: string;
+  loggedIn: boolean;
+  user: GitHubUser | null;
+  access: GroupAccess | null;
+  /** Signed in, but GitHub could not be reached. */
+  offline: boolean;
+}
+
+export interface DeviceCode {
+  userCode: string;
+  verificationUri: string;
+  interval: number;
+  expiresIn: number;
+}
+
+export type AuthError =
+  | { code: "network"; detail: string }
+  | { code: "denied" }
+  | { code: "expired" }
+  | { code: "cancelled" }
+  | { code: "noPendingLogin" }
+  | { code: "gitHub"; status: number; detail: string }
+  | { code: "keychain"; detail: string };
+
 export interface DayActivity {
   day: string;
   answers: number;

@@ -2,6 +2,8 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type {
   DayActivity,
+  DeviceCode,
+  SocialStatus,
   DraftSummary,
   Issue,
   LoadedDraft,
@@ -30,6 +32,13 @@ export const startExam = (packId: string) => invoke<ExamPlan>("start_exam", { pa
 export const finishExam = (packId: string, answers: { itemId: string; outcome: Outcome | null }[], durationSecs: number) =>
   invoke<ExamResult>("finish_exam", { packId, answers, durationSecs });
 export const listExams = (packId: string | null, limit: number) => invoke<ExamRecord[]>("list_exams", { packId, limit });
+
+// Friends: GitHub sign-in (tokens stay in Rust and the system keychain)
+export const socialStatus = () => invoke<SocialStatus>("social_status");
+export const authStart = () => invoke<DeviceCode>("auth_start");
+export const authWait = () => invoke<SocialStatus>("auth_wait");
+export const authCancel = () => invoke<void>("auth_cancel");
+export const authLogout = () => invoke<void>("auth_logout");
 
 // Pack editor (drafts)
 export const listDrafts = () => invoke<DraftSummary[]>("list_drafts");
