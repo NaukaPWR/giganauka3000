@@ -217,7 +217,7 @@ function App() {
       screen = <StatsScreen packs={packs ?? []} study={study} />;
       break;
     case "friends":
-      screen = <FriendsScreen />;
+      screen = <FriendsScreen packs={packs ?? []} progress={progress} />;
       break;
     case "editor":
       screen = <EditorHome packs={packs ?? []} onOpen={(key) => setRoute({ name: "draft", key })} />;

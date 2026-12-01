@@ -3372,3 +3372,126 @@ textarea.input {
 .share-status {
   align-items: center;
 }
+
+.friends-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.friends-stale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ranking,
+.streak-list,
+.feed {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rank-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1.2fr) minmax(60px, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 12px;
+}
+
+.rank-row.me,
+.streak-row.me,
+.shared-row.me {
+  background: var(--accent-light);
+}
+
+.rank-pos {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 18px;
+  text-align: center;
+}
+
+.rank-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.rank-bar {
+  height: 8px;
+}
+
+.rank-xp {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.rank-level {
+  font-size: 13px;
+}
+
+.streak-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 12px;
+}
+
+.streak-row .streak-pill {
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.shared-pack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.shared-row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(80px, 1.4fr) 44px;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: 10px;
+}
+
+.feed-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.feed-row:last-child {
+  border-bottom: none;
+}
+
+.feed-when {
+  flex: none;
+  font-size: 13px;
+}
+
+/* Tracks drawn with spans (inline elements ignore width). */
+span.track,
+span.track-fill {
+  display: block;
+}

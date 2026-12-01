@@ -2,7 +2,8 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
 import { pl } from "../i18n/pl";
 import { authCancel, authLogout, authStart, authWait, socialFriends, socialStatus, socialSyncQuiet } from "../lib/api";
-import type { AuthError, DeviceCode, FriendsData, SocialStatus } from "../lib/types";
+import type { AuthError, DeviceCode, FriendsData, PackSummary, Progress, SocialStatus } from "../lib/types";
+import { FriendsBoard } from "./FriendsBoard";
 import { SharingPanel } from "./SharingPanel";
 
 const t = pl.friends;
@@ -14,8 +15,8 @@ function errorText(e: unknown): string {
 
 type Phase = { kind: "loading" } | { kind: "idle" } | { kind: "starting" } | { kind: "code"; code: DeviceCode } | { kind: "ready" };
 
-/** Friends: GitHub sign-in (step 1 of M6.5); ranking and sharing come in the next steps. */
-export function FriendsScreen() {
+/** Friends (SPEC §5a): GitHub sign-in, the group's ranking and feed, and the own sharing settings. */
+export function FriendsScreen({ packs, progress }: { packs: PackSummary[]; progress: Progress }) {
   const [status, setStatus] = useState<SocialStatus | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [error, setError] = useState<string | null>(null);
@@ -148,7 +149,6 @@ export function FriendsScreen() {
           ) : (
             <p className="notice notice-warn">{t.accessNone(group)}</p>
           )}
-          <p className="muted">{t.comingSoon}</p>
           <div className="btn-row">
             {status.offline && (
               <button type="button" className="btn btn-outline btn-sm" onClick={() => void refresh()}>
@@ -163,6 +163,9 @@ export function FriendsScreen() {
         </section>
       )}
 
+      {phase.kind === "ready" && status?.loggedIn && status.access !== "none" && data && (
+        <FriendsBoard data={data} packs={packs} progress={progress} onRefresh={() => void socialSyncQuiet("timer").then((d) => d && setData(d))} />
+      )}
       {phase.kind === "ready" && status?.loggedIn && <SharingPanel data={data} onData={setData} />}
     </main>
   );
