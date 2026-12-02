@@ -288,6 +288,9 @@ Windows jako argument startowy, a gdy aplikacja już działa, `tauri-plugin-sing
 - **Bez płatnego podpisu (na start):** jednorazowe obejście ostrzeżenia (macOS: Ustawienia → Prywatność → „Otwórz mimo to”; Windows: SmartScreen → „Więcej informacji → Uruchom”). Instrukcja w README.
 - **Auto-update aplikacji:** updater Tauri z publicznych Releases (aktualizacje podpisane kluczem updatera, który jest darmowy i niezależny od Apple).
 - **Aktualizacje paczek:** aplikacja porównuje wersje z `index.json` i proponuje pobranie nowszych. Postęp zostaje, bo jest przypięty do `id` pytań.
+- **Kopia postępu** (ekran „Postępy” → „Kopia postępu”): plik `.gnpostep` to kopia `study.db` (`VACUUM INTO`) z pudełkami, historią, XP, odznakami i kolosami,
+  bez tożsamości GitHuba (login, imię, czas publikacji). Wczytanie sprawdza, czy plik to kopia z tej lub starszej wersji bazy,
+  zachowuje dotychczasową bazę jako `study.db.przed-importem-<czas>` i podmienia dane; lokalne logowanie zostaje bez zmian. Paczki (`packs/`) nie wchodzą do kopii.
 
 ### Katalog paczek (M7)
 

@@ -155,7 +155,11 @@ pub struct AnsweredItem<'a> {
 
 pub struct StudyStore {
     conn: Mutex<Connection>,
+    db_path: std::path::PathBuf,
 }
+
+/// Settings tied to this computer's GitHub sign-in: never written into a backup, kept on restore.
+const LOCAL_ONLY_SETTINGS: [&str; 3] = ["setting.github_login", "setting.github_name", "setting.published_at"];
 
 fn fmt_day(d: NaiveDate) -> String {
     d.format(DATE_FMT).to_string()
@@ -182,7 +186,75 @@ impl StudyStore {
         if let Some(json) = legacy_json {
             import_legacy(&mut conn, json)?;
         }
-        Ok(Self { conn: Mutex::new(conn) })
+        Ok(Self { conn: Mutex::new(conn), db_path: db_path.to_path_buf() })
+    }
+
+    /// Writes a consistent copy of the learning progress to `dest` (an SQLite file, `.gnpostep`).
+    /// GitHub identity settings of this computer are left out; tokens are never in the database.
+    pub fn export_backup(&self, dest: &Path) -> Result<(), PackError> {
+        let tmp = dest.with_extension("gnpostep.tmp");
+        let _ = fs::remove_file(&tmp);
+        {
+            let conn = self.conn();
+            conn.execute("VACUUM INTO ?1", params![tmp.to_string_lossy()])?;
+        }
+        let copy = Connection::open(&tmp)?;
+        for key in LOCAL_ONLY_SETTINGS {
+            copy.execute("DELETE FROM meta WHERE key = ?1", params![key])?;
+        }
+        copy.execute("INSERT INTO meta (key, value) VALUES ('backup', '1') ON CONFLICT (key) DO UPDATE SET value = excluded.value", [])?;
+        drop(copy);
+        fs::rename(&tmp, dest)?;
+        Ok(())
+    }
+
+    /// Replaces the progress with a backup made by `export_backup`. The current database is first
+    /// copied next to it (`study.db.przed-importem-<stamp>`); returns that path.
+    pub fn import_backup(&self, src: &Path, stamp: &str) -> Result<std::path::PathBuf, PackError> {
+        let bad = |what: &str| PackError::InvalidJson { detail: what.to_string() };
+        let backup = Connection::open_with_flags(src, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_| bad("notBackup"))?;
+        let version: Option<String> = backup
+            .query_row("SELECT value FROM meta WHERE key = 'schema_version'", [], |r| r.get(0))
+            .optional()
+            .map_err(|_| bad("notBackup"))?;
+        let Some(version) = version.and_then(|v| v.parse::<i64>().ok()) else { return Err(bad("notBackup")) };
+        if version > SCHEMA_VERSION {
+            return Err(bad("newerBackup"));
+        }
+        for table in ["items", "answers"] {
+            let ok: i64 = backup
+                .query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", params![table], |r| r.get(0))
+                .map_err(|_| bad("notBackup"))?;
+            if ok == 0 {
+                return Err(bad("notBackup"));
+            }
+        }
+
+        let mut conn = self.conn();
+        let saved = self.db_path.with_file_name(format!(
+            "{}.przed-importem-{stamp}",
+            self.db_path.file_name().map_or("study.db".into(), |n| n.to_string_lossy().to_string())
+        ));
+        let _ = fs::remove_file(&saved);
+        conn.execute("VACUUM INTO ?1", params![saved.to_string_lossy()])?;
+        let keep: Vec<(String, String)> = LOCAL_ONLY_SETTINGS
+            .iter()
+            .filter_map(|k| conn.query_row("SELECT key, value FROM meta WHERE key = ?1", params![k], |r| Ok((r.get(0)?, r.get(1)?))).ok())
+            .collect();
+        {
+            let b = rusqlite::backup::Backup::new(&backup, &mut conn)?;
+            b.run_to_completion(256, std::time::Duration::from_millis(0), None)?;
+        }
+        // Older backups may lack newer tables; this computer's sign-in stays as it was.
+        init_schema(&conn)?;
+        conn.execute("DELETE FROM meta WHERE key = 'backup'", [])?;
+        for k in LOCAL_ONLY_SETTINGS {
+            conn.execute("DELETE FROM meta WHERE key = ?1", params![k])?;
+        }
+        for (k, v) in keep {
+            conn.execute("INSERT INTO meta (key, value) VALUES (?1, ?2)", params![k, v])?;
+        }
+        Ok(saved)
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -739,6 +811,57 @@ mod tests {
         assert_eq!(store.setting("share").unwrap().as_deref(), Some("1"));
         store.set_setting("share", None).unwrap();
         assert_eq!(store.setting("share").unwrap(), None);
+    }
+
+    #[test]
+    fn backups_restore_progress_but_not_the_github_identity() {
+        let tmp = tempfile::tempdir().unwrap();
+        let none: Vec<String> = Vec::new();
+        let a = StudyStore::open(&tmp.path().join("a.db"), None).unwrap();
+        a.record(&item("q1", "mcq", &none), Outcome::Good, 0, 1, d("2026-12-01")).unwrap();
+        a.set_setting("github_login", Some("oskar")).unwrap();
+        a.set_setting("share_enabled", Some("1")).unwrap();
+        let file = tmp.path().join("kopia.gnpostep");
+        a.export_backup(&file).unwrap();
+        // The identity of this computer is not in the file.
+        let raw = Connection::open(&file).unwrap();
+        let n: i64 = raw.query_row("SELECT COUNT(*) FROM meta WHERE key LIKE 'setting.github%'", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
+        drop(raw);
+
+        // Another computer: different progress, its own sign-in.
+        let b = StudyStore::open(&tmp.path().join("b.db"), None).unwrap();
+        b.record(&item("q9", "mcq", &none), Outcome::Bad, 0, 1, d("2026-11-01")).unwrap();
+        b.set_setting("github_login", Some("kuba")).unwrap();
+        let saved = b.import_backup(&file, "20261202").unwrap();
+        let s = b.state(d("2026-12-01")).unwrap();
+        assert!(s.items["p"].contains_key("q1") && !s.items["p"].contains_key("q9"));
+        assert_eq!(s.stats.xp, 10);
+        assert_eq!(b.setting("github_login").unwrap().as_deref(), Some("kuba"));
+        assert_eq!(b.setting("share_enabled").unwrap().as_deref(), Some("1"));
+        assert!(saved.exists() && saved.to_string_lossy().ends_with("b.db.przed-importem-20261202"));
+        // Writing still works after the restore.
+        b.record(&item("q2", "mcq", &none), Outcome::Good, 0, 2, d("2026-12-01")).unwrap();
+    }
+
+    #[test]
+    fn foreign_files_are_not_restored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = StudyStore::open(&tmp.path().join("s.db"), None).unwrap();
+        let junk = tmp.path().join("x.gnpostep");
+        fs::write(&junk, b"nie baza").unwrap();
+        assert!(store.import_backup(&junk, "1").is_err());
+        let other = tmp.path().join("other.db");
+        Connection::open(&other).unwrap().execute_batch("CREATE TABLE t (a INTEGER);").unwrap();
+        assert!(store.import_backup(&other, "1").is_err());
+        let newer = tmp.path().join("newer.db");
+        let c = Connection::open(&newer).unwrap();
+        c.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('schema_version', '99'); CREATE TABLE items (a); CREATE TABLE answers (a);").unwrap();
+        drop(c);
+        match store.import_backup(&newer, "1") {
+            Err(PackError::InvalidJson { detail }) => assert_eq!(detail, "newerBackup"),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

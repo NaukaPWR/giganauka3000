@@ -28,6 +28,49 @@ struct AppState {
     data_dir: PathBuf,
 }
 
+// ------------------------------------------------------------------ progress backup (M7)
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "code", rename_all = "camelCase")]
+enum BackupError {
+    /// Not a giganauka progress backup.
+    NotBackup,
+    /// Made by a newer version of the app.
+    NewerBackup,
+    Io { detail: String },
+}
+
+impl From<PackError> for BackupError {
+    fn from(e: PackError) -> Self {
+        match e {
+            PackError::InvalidJson { detail } if detail == "notBackup" => BackupError::NotBackup,
+            PackError::InvalidJson { detail } if detail == "newerBackup" => BackupError::NewerBackup,
+            other => BackupError::Io { detail: format!("{other:?}") },
+        }
+    }
+}
+
+/// Saves the learning progress to a `.gnpostep` file (before reinstalling, or to move computers).
+#[tauri::command]
+async fn progress_export(state: State<'_, AppState>, dest: String) -> Result<(), BackupError> {
+    Ok(state.study.export_backup(&PathBuf::from(dest))?)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportedBackup {
+    /// Where the replaced progress was kept.
+    saved_as: String,
+}
+
+/// Replaces the progress with a `.gnpostep` backup; the current one is kept next to `study.db`.
+#[tauri::command]
+async fn progress_import(state: State<'_, AppState>, src: String) -> Result<ImportedBackup, BackupError> {
+    let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let saved = state.study.import_backup(&PathBuf::from(src), &stamp)?;
+    Ok(ImportedBackup { saved_as: saved.to_string_lossy().to_string() })
+}
+
 // ------------------------------------------------------------------ opening .gnpack files (M7)
 
 /// `.gnpack` files opened from the system (double click, "Open with") waiting for the UI.
@@ -761,7 +804,9 @@ pub fn run() {
             catalog_download,
             catalog_can_publish,
             catalog_publish,
-            take_pending_opens
+            take_pending_opens,
+            progress_export,
+            progress_import
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

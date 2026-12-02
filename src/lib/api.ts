@@ -58,6 +58,10 @@ export const socialSync = (reason: SyncReason) => invoke<FriendsData>("social_sy
 export const socialSyncQuiet = (reason: SyncReason) => socialSync(reason).catch(() => null);
 export const socialDeleteMine = () => invoke<FriendsData>("social_delete_mine");
 
+// Progress backup (.gnpostep)
+export const progressExport = (dest: string) => invoke<void>("progress_export", { dest });
+export const progressImport = (src: string) => invoke<{ savedAs: string }>("progress_import", { src });
+
 // .gnpack files opened from the system (double click / "Open with")
 export const takePendingOpens = () => invoke<string[]>("take_pending_opens");
 export const onOpenFiles = (cb: () => void) => listen("open-files", () => cb());

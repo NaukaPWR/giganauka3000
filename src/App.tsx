@@ -236,7 +236,17 @@ function App() {
       );
       break;
     case "stats":
-      screen = <StatsScreen packs={packs ?? []} study={study} />;
+      screen = (
+        <StatsScreen
+          packs={packs ?? []}
+          study={study}
+          onRestored={() =>
+            loadStudyState()
+              .then(setStudy)
+              .catch((e) => console.error("load_study_state failed", e))
+          }
+        />
+      );
       break;
     case "friends":
       screen = <FriendsScreen packs={packs ?? []} progress={progress} />;

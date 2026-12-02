@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { BadgeGrid } from "../components/BadgeGrid";
+import { BackupPanel } from "./BackupPanel";
 import { FlameIcon } from "../components/Icons";
 import { pl } from "../i18n/pl";
 import { getActivity, listExams } from "../lib/api";
@@ -10,6 +11,8 @@ import type { DayActivity, ExamRecord, PackSummary, StudyState } from "../lib/ty
 interface Props {
   packs: PackSummary[];
   study: StudyState | null;
+  /** A backup replaced the progress: reload it. */
+  onRestored: () => void;
 }
 
 const DAYS = 30;
@@ -18,7 +21,7 @@ function shortDate(day: string): string {
   return new Date(`${day}T12:00:00`).toLocaleDateString("pl-PL", { day: "numeric", month: "short" });
 }
 
-export function StatsScreen({ packs, study }: Props) {
+export function StatsScreen({ packs, study, onRestored }: Props) {
   const [activity, setActivity] = useState<DayActivity[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [exams, setExams] = useState<ExamRecord[]>([]);
@@ -175,6 +178,8 @@ export function StatsScreen({ packs, study }: Props) {
         <h2 className="display-lg">{pl.library.badgesTitle}</h2>
         <BadgeGrid badges={study.badges} />
       </section>
+
+      <BackupPanel onRestored={onRestored} />
     </main>
   );
 }
