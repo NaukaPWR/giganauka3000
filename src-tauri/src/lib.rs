@@ -1,3 +1,4 @@
+mod catalog;
 mod drafts;
 mod packs;
 mod social;
@@ -23,11 +24,88 @@ struct AppState {
     social: std::sync::Arc<social::Social>,
     /// Last known state of the friends (`social-cache.json`), for the offline screen.
     social_cache: PathBuf,
+    /// App data directory (catalog cache, downloads in progress).
+    data_dir: PathBuf,
+}
+
+// ------------------------------------------------------------------ pack catalog (M7)
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CatalogList {
+    packs: Vec<catalog::CatalogEntry>,
+    fetched_at: i64,
+    /// GitHub unreachable: the list is the last one seen.
+    offline: bool,
+}
+
+async fn catalog_blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, catalog::CatalogError> + Send + 'static,
+) -> Result<T, catalog::CatalogError> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .unwrap_or_else(|e| Err(catalog::CatalogError::Network { detail: e.to_string() }))
+}
+
+/// Packs from `NaukaPWR/giganauka-paczki/index.json` (needs sign-in and the team's read access).
+#[tauri::command]
+async fn catalog_list(state: State<'_, AppState>) -> Result<CatalogList, catalog::CatalogError> {
+    let cache_path = state.data_dir.join("catalog-cache.json");
+    let social = state.social.clone();
+    let result = catalog_blocking(move || {
+        let token = social.token()?;
+        let c = &social_config::CATALOG;
+        catalog::CatalogClient { agent: &social.agent, endpoints: &social.endpoints, token: &token, owner: c.owner, repo: c.repo }.index()
+    })
+    .await;
+    match result {
+        Ok(packs) => {
+            let cache = catalog::CatalogCache { fetched_at: social::now_ms(), packs };
+            let _ = cache.save(&cache_path);
+            Ok(CatalogList { packs: cache.packs, fetched_at: cache.fetched_at, offline: false })
+        }
+        Err(catalog::CatalogError::Network { .. }) => {
+            let cache = catalog::CatalogCache::load(&cache_path);
+            Ok(CatalogList { packs: cache.packs, fetched_at: cache.fetched_at, offline: true })
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadProgress {
+    id: String,
+    received: u64,
+    total: u64,
+}
+
+/// Downloads a pack from the catalog (checked: size, sha256, id/version) and installs it.
+/// Progress is sent as `catalog-progress` events. Learning progress stays (it is tied to item ids).
+#[tauri::command]
+async fn catalog_download(app: tauri::AppHandle, state: State<'_, AppState>, id: String) -> Result<PackSummary, catalog::CatalogError> {
+    let cache = catalog::CatalogCache::load(&state.data_dir.join("catalog-cache.json"));
+    let entry = cache.packs.into_iter().find(|p| p.id == id).ok_or(catalog::CatalogError::NotFound { what: id.clone() })?;
+    let social = state.social.clone();
+    let store = state.packs.clone();
+    let tmp_dir = state.data_dir.join("downloads");
+    catalog_blocking(move || {
+        use tauri::Emitter;
+        let token = social.token()?;
+        let c = &social_config::CATALOG;
+        let client = catalog::CatalogClient { agent: &social.agent, endpoints: &social.endpoints, token: &token, owner: c.owner, repo: c.repo };
+        let report = |received: u64, total: u64| {
+            let _ = app.emit("catalog-progress", DownloadProgress { id: entry.id.clone(), received, total });
+        };
+        catalog::install(&client, &store, &entry, &tmp_dir, &report)
+    })
+    .await
 }
 
 // ------------------------------------------------------------------ friends: GitHub sign-in
 
 use social::auth::{AuthError, DeviceCode};
+use social::config as social_config;
 use social::SocialStatus;
 
 /// Release builds keep GitHub tokens in the system keychain. Development builds use a private
@@ -525,6 +603,7 @@ pub fn run() {
                 drafts,
                 social: std::sync::Arc::new(social::Social::new(token_store(&data))),
                 social_cache: data.join("social-cache.json"),
+                data_dir: data.clone(),
             });
             Ok(())
         })
@@ -561,7 +640,9 @@ pub fn run() {
             social_note,
             social_friends,
             social_sync,
-            social_delete_mine
+            social_delete_mine,
+            catalog_list,
+            catalog_download
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

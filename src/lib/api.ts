@@ -1,6 +1,8 @@
 // Thin wrappers around the Rust commands (src-tauri/src/lib.rs).
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type {
+  CatalogList,
   DayActivity,
   DeviceCode,
   FriendsData,
@@ -54,6 +56,16 @@ export const socialSync = (reason: SyncReason) => invoke<FriendsData>("social_sy
 /** Background sync: errors are ignored (the screen shows the cached state). */
 export const socialSyncQuiet = (reason: SyncReason) => socialSync(reason).catch(() => null);
 export const socialDeleteMine = () => invoke<FriendsData>("social_delete_mine");
+
+// Pack catalog (M7): NaukaPWR/giganauka-paczki
+export const catalogList = () => invoke<CatalogList>("catalog_list");
+export const catalogDownload = (id: string) => invoke<PackSummary>("catalog_download", { id });
+export interface DownloadProgress {
+  id: string;
+  received: number;
+  total: number;
+}
+export const onCatalogProgress = (cb: (p: DownloadProgress) => void) => listen<DownloadProgress>("catalog-progress", (e) => cb(e.payload));
 
 // Pack editor (drafts)
 export const listDrafts = () => invoke<DraftSummary[]>("list_drafts");

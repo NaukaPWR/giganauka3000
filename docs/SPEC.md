@@ -283,6 +283,23 @@ Paczki trzymane są jako **assety Releases**, nie jako pliki w repo. Paczki ze s
 - **Auto-update aplikacji:** updater Tauri z publicznych Releases (aktualizacje podpisane kluczem updatera, który jest darmowy i niezależny od Apple).
 - **Aktualizacje paczek:** aplikacja porównuje wersje z `index.json` i proponuje pobranie nowszych. Postęp zostaje, bo jest przypięty do `id` pytań.
 
+### Katalog paczek (M7)
+
+`index.json` w głównym folderze `NaukaPWR/giganauka-paczki`:
+
+```json
+{ "format": "giganauka-katalog/1",
+  "packs": [ { "id": "pwr-w5-oze", "title": "Odnawialne źródła energii", "course": "PWr W5", "version": "1.0.0",
+               "description": "…", "size": 15400000, "sha256": "<64 znaki hex>",
+               "release": "pwr-w5-oze-v1.0.0", "asset": "pwr-w5-oze-1.0.0.gnpack", "updated": "2026-12-02" } ] }
+```
+
+- `release` to tag opublikowanego (nie szkicu) Release, a `asset` to nazwa pliku `.gnpack` w nim. Wpis dla pliku drukuje `python3 tools/catalog_entry.py <plik.gnpack> [--index]`.
+- Aplikacja czyta `index.json` przez Contents API (token z logowania, rola Read w zespole). Wpisy z błędami (id, wersja, sha256, rozmiar, nazwy) są pomijane.
+- Pobranie: `GET /releases/tags/<release>` → id assetu → `GET /releases/assets/<id>` z `Accept: application/octet-stream`. GitHub odpowiada przekierowaniem do podpisanego adresu pliku; to drugie żądanie idzie **bez tokenu**.
+- Plik zapisuje się strumieniowo z liczeniem sha256 i limitem rozmiaru; niezgodny rozmiar, sha256 albo `meta.id`/`meta.version` w środku = odrzucenie (nic nie jest instalowane). Potem zwykły import z walidacją.
+- Ostatnia lista jest w `catalog-cache.json`, więc zakładka „Paczki od roku” pokazuje ją też bez sieci.
+
 ## 8. Pipeline: materiał → paczka
 
 1. Oskar wysyła materiał (opracowania, slajdy, zdjęcia, listę zagadnień, stare kolosy).

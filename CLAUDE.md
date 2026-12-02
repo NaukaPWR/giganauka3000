@@ -20,6 +20,7 @@ Pełna specyfikacja: **`docs/SPEC.md`**. Czytaj ją przed każdym nowym etapem.
 - Buildy Windows robi wyłącznie GitHub Actions, lokalnie budujemy tylko na Macu.
 - `python3 tools/validate_pack.py examples/demo`: walidacja paczki (wymaga `pip install -r tools/requirements.txt`)
 - `python3 tools/build_pack.py examples/demo`: folder → `dist/<id>-<wersja>.gnpack`
+- `python3 tools/catalog_entry.py <plik.gnpack> [--index]`: wpis do `index.json` katalogu paczek (rozmiar, sha256, tag wydania, nazwa assetu)
 
 ## Zasady
 

@@ -3495,3 +3495,34 @@ span.track,
 span.track-fill {
   display: block;
 }
+
+/* ---------- M7: catalog ---------- */
+
+.segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--pill);
+  background: var(--surface-2);
+}
+
+.segmented-btn {
+  padding: 7px 16px;
+  border: none;
+  border-radius: var(--pill);
+  background: transparent;
+  color: var(--muted);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.segmented-btn[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+.catalog-desc {
+  margin: 0;
+  font-size: 14px;
+}

@@ -361,6 +361,38 @@ export type AuthError =
   | { code: "notLoggedIn" }
   | { code: "storage"; detail: string };
 
+export interface CatalogEntry {
+  id: string;
+  title: string;
+  course?: string;
+  version: string;
+  description?: string;
+  size: number;
+  sha256: string;
+  release: string;
+  asset: string;
+  updated?: string;
+}
+
+export interface CatalogList {
+  packs: CatalogEntry[];
+  fetchedAt: number;
+  offline: boolean;
+}
+
+export type CatalogError =
+  | { code: "notLoggedIn" }
+  | { code: "noAccess" }
+  | { code: "network"; detail: string }
+  | { code: "invalidIndex"; detail: string }
+  | { code: "notFound"; what: string }
+  | { code: "checksum" }
+  | { code: "tooLarge" }
+  | { code: "mismatch"; detail: string }
+  | { code: "pack"; error: PackError }
+  | { code: "gitHub"; status: number; detail: string }
+  | { code: "storage"; detail: string };
+
 export interface FriendSummary {
   login: string;
   name: string;

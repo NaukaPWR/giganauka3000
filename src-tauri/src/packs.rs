@@ -109,6 +109,7 @@ pub fn unique_suffix() -> String {
     format!("{}-{nanos}", std::process::id())
 }
 
+#[derive(Clone)]
 pub struct PackStore {
     root: PathBuf,
 }

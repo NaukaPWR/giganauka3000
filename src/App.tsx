@@ -210,6 +210,8 @@ function App() {
           onDismissError={() => setImportState(IDLE_IMPORT)}
           onOpenPack={(packId) => setRoute({ name: "pack", packId })}
           onReview={(packId) => startStudy(packId, "review")}
+          onCatalogInstalled={() => void refreshPacks()}
+          onGoToLogin={() => setRoute({ name: "friends" })}
         />
       );
       break;

@@ -1,7 +1,9 @@
 import { ErrorBox } from "../components/ErrorBox";
 import { BadgeGrid } from "../components/BadgeGrid";
 import { ArrowRightIcon, DeskIllustration, PackIcon, PackageUploadIcon, PlusIcon } from "../components/Icons";
+import { useState } from "react";
 import { pl } from "../i18n/pl";
+import { CatalogPanel } from "./CatalogPanel";
 import type { ErrorView } from "../lib/errors";
 import { dueSummary, mastery } from "../lib/progress";
 import type { Badge, PackSummary, Progress, Stats } from "../lib/types";
@@ -24,6 +26,9 @@ interface Props {
   onDismissError: () => void;
   onOpenPack: (id: string) => void;
   onReview: (packId: string) => void;
+  /** A pack from the catalog was installed: refresh the list. */
+  onCatalogInstalled: () => void;
+  onGoToLogin: () => void;
 }
 
 /** Rough time per review question, for the "ok. N minut" hint. */
@@ -37,7 +42,22 @@ function tintIndex(id: string): number {
 }
 
 
-export function Library({ packs, loadError, progress, stats, badges, today, importState, onImportClick, onDismissError, onOpenPack, onReview }: Props) {
+export function Library({
+  packs,
+  loadError,
+  progress,
+  stats,
+  badges,
+  today,
+  importState,
+  onImportClick,
+  onDismissError,
+  onOpenPack,
+  onReview,
+  onCatalogInstalled,
+  onGoToLogin,
+}: Props) {
+  const [tab, setTab] = useState<"mine" | "catalog">("mine");
   const goal = stats?.goalMinutes ?? 20;
   const minutes = stats?.todayMinutes ?? 0;
   const goalPct = Math.min(100, Math.round((minutes / goal) * 100));
@@ -80,12 +100,25 @@ export function Library({ packs, loadError, progress, stats, badges, today, impo
       <section className="block">
         <div className="block-head">
           <h2 className="display-lg">{pl.library.subjects}</h2>
+          <div className="segmented" role="tablist">
+            {(["mine", "catalog"] as const).map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} className="segmented-btn" onClick={() => setTab(k)}>
+                {pl.library.tabs[k]}
+              </button>
+            ))}
+          </div>
           <div className="topbar-spacer" />
-          <button type="button" className="btn btn-outline" onClick={onImportClick} disabled={importState.busy}>
-            <PlusIcon />
-            {importState.busy ? pl.library.importing : pl.library.import}
-          </button>
+          {tab === "mine" && (
+            <button type="button" className="btn btn-outline" onClick={onImportClick} disabled={importState.busy}>
+              <PlusIcon />
+              {importState.busy ? pl.library.importing : pl.library.import}
+            </button>
+          )}
         </div>
+        {tab === "catalog" ? (
+          <CatalogPanel installed={packs ?? []} onInstalled={onCatalogInstalled} onGoToLogin={onGoToLogin} />
+        ) : (
+        <>
 
         {importState.error && <ErrorBox title={pl.importErrors.title} error={importState.error} onClose={onDismissError} />}
         {importState.lastImported && !importState.error && (
@@ -139,6 +172,8 @@ export function Library({ packs, loadError, progress, stats, badges, today, impo
               </button>
             </li>
           </ul>
+        )}
+        </>
         )}
       </section>
 
