@@ -1,5 +1,10 @@
 name: Release
 
+# Push a tag like v0.2.0 (same version as in tauri.conf.json, Cargo.toml and package.json).
+# The workflow builds a universal macOS .dmg and a Windows installer, signs the updater
+# artifacts and uploads everything with latest.json to a DRAFT release. Publish the draft by hand
+# after checking it: the in-app updater only sees published (non-draft) releases.
+
 on:
   push:
     tags:
@@ -15,10 +20,12 @@ jobs:
       matrix:
         include:
           - platform: macos-latest
-            args: --target universal-apple-darwin
+            # .app is needed for the updater archive (.app.tar.gz), .dmg is for first installs.
+            args: --target universal-apple-darwin --bundles app,dmg
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
           - platform: windows-latest
-            args: ""
+            # NSIS only: per-user install without admin rights, one installer type for updates.
+            args: --bundles nsis
             rust-targets: ""
 
     runs-on: ${{ matrix.platform }}
@@ -49,10 +56,18 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Updater signing key (minisign). Set by the maintainer in the repository secrets;
+          # the matching public key is in tauri.conf.json (plugins.updater.pubkey).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "giganauka3000 ${{ github.ref_name }}"
-          releaseBody: "Instalatory dla macOS (.dmg, universal) i Windows (.msi / .exe)."
+          releaseBody: "Instalatory: macOS (.dmg, universal) i Windows (.exe). Instrukcja instalacji w README."
           releaseDraft: true
           prerelease: false
-          args: ${{ matrix.args }}
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+          # tauri.updater.conf.json turns on createUpdaterArtifacts only here, so local builds
+          # do not need the private key. macOS is signed ad hoc (bundle.macOS.signingIdentity "-").
+          args: ${{ matrix.args }} --config src-tauri/tauri.updater.conf.json

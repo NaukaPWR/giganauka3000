@@ -62,6 +62,13 @@ export const socialDeleteMine = () => invoke<FriendsData>("social_delete_mine");
 export const progressExport = (dest: string) => invoke<void>("progress_export", { dest });
 export const progressImport = (src: string) => invoke<{ savedAs: string }>("progress_import", { src });
 
+// App self-update (release builds only; the check returns null in dev)
+export type UpdateInfo = { version: string; current: string; notes: string | null };
+export type UpdateProgress = { received: number; total: number | null };
+export const updateCheck = () => invoke<UpdateInfo | null>("update_check");
+export const updateInstall = () => invoke<void>("update_install");
+export const onUpdateProgress = (cb: (p: UpdateProgress) => void) => listen<UpdateProgress>("update-progress", (e) => cb(e.payload));
+
 // .gnpack files opened from the system (double click / "Open with")
 export const takePendingOpens = () => invoke<string[]>("take_pending_opens");
 export const onOpenFiles = (cb: () => void) => listen("open-files", () => cb());

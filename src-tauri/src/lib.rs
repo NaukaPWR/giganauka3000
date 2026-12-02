@@ -3,6 +3,7 @@ mod drafts;
 mod packs;
 mod social;
 mod study;
+mod updates;
 mod validate;
 
 use chrono::Local;
@@ -748,6 +749,8 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| queue_open(app, gnpack_paths(argv.into_iter().skip(1)))))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::PendingUpdate::default())
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             let packs = PackStore::new(data.join("packs"))?;
@@ -806,7 +809,9 @@ pub fn run() {
             catalog_publish,
             take_pending_opens,
             progress_export,
-            progress_import
+            progress_import,
+            updates::update_check,
+            updates::update_install
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

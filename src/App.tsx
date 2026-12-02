@@ -5,6 +5,7 @@ import { ErrorBox } from "./components/ErrorBox";
 import { TopBar } from "./components/TopBar";
 import { pl } from "./i18n/pl";
 import { Toasts, type Toast } from "./components/Toasts";
+import { UpdateBanner } from "./components/UpdateBanner";
 import { getPack, importPack, listPacks, loadStudyState, onOpenFiles, socialNote, socialSyncQuiet, takePendingOpens } from "./lib/api";
 import { badgeTitle } from "./lib/badges";
 import { describeError, type ErrorView } from "./lib/errors";
@@ -348,6 +349,7 @@ function App() {
         />
       )}
       {screen}
+      <UpdateBanner />
       <Toasts toasts={toasts} onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
       {dragging && (
         <div className="drop-overlay" aria-hidden="true">

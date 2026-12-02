@@ -2040,6 +2040,37 @@ kbd {
   margin-top: 18px;
 }
 
+/* app update */
+
+.update-banner {
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+  z-index: 20;
+  width: 340px;
+  padding: 16px 18px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  animation: toast-in 0.25s ease-out;
+}
+
+.update-title {
+  margin: 0 0 4px;
+  font-weight: 800;
+}
+
+.update-sub {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.update-error {
+  color: var(--bad-ink);
+}
+
 /* toasts */
 
 .toasts {

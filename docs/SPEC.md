@@ -284,9 +284,15 @@ Windows jako argument startowy, a gdy aplikacja już działa, `tauri-plugin-sing
 
 ### Instalatory i aktualizacje
 
-- **Buildy:** GitHub Actions → `.dmg` (macOS, universal) i `.msi`/`.exe` (Windows) w Releases publicznego repo.
+- **Buildy:** GitHub Actions → `.dmg` (macOS, universal) i `.exe` (Windows, NSIS) w Releases publicznego repo.
 - **Bez płatnego podpisu (na start):** jednorazowe obejście ostrzeżenia (macOS: Ustawienia → Prywatność → „Otwórz mimo to”; Windows: SmartScreen → „Więcej informacji → Uruchom”). Instrukcja w README.
 - **Auto-update aplikacji:** updater Tauri z publicznych Releases (aktualizacje podpisane kluczem updatera, który jest darmowy i niezależny od Apple).
+  Klucz publiczny jest w `tauri.conf.json` (`plugins.updater.pubkey`), prywatny i hasło tylko w sekretach repo (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
+  Aplikacja (tylko build release) kilka sekund po starcie czyta `releases/latest/download/latest.json`; gdy jest nowsza wersja, pokazuje kartę „Zainstaluj teraz / Później”,
+  pobiera z kontrolą podpisu i uruchamia się ponownie. Sprawdzanie i pobieranie są w Ruście (`src-tauri/src/updates.rs`).
+- **Wydanie:** podbij wersję w `tauri.conf.json`, `Cargo.toml` i `package.json`, wypchnij tag `v<wersja>`. Workflow `release.yml` buduje `.dmg` (universal, podpis ad hoc)
+  i instalator NSIS dla Windows, podpisuje artefakty updatera (`tauri.updater.conf.json` włącza je tylko w CI) i wrzuca wszystko z `latest.json` do **szkicu** Release.
+  Updater widzi wydanie dopiero po ręcznym opublikowaniu szkicu.
 - **Aktualizacje paczek:** aplikacja porównuje wersje z `index.json` i proponuje pobranie nowszych. Postęp zostaje, bo jest przypięty do `id` pytań.
 - **Kopia postępu** (ekran „Postępy” → „Kopia postępu”): plik `.gnpostep` to kopia `study.db` (`VACUUM INTO`) z pudełkami, historią, XP, odznakami i kolosami,
   bez tożsamości GitHuba (login, imię, czas publikacji). Wczytanie sprawdza, czy plik to kopia z tej lub starszej wersji bazy,

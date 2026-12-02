@@ -694,6 +694,17 @@ export const pl = {
     } as Record<string, string>,
   },
 
+  update: {
+    label: "Aktualizacja aplikacji",
+    available: (v: string) => `Jest nowa wersja giganauka3000: ${v}`,
+    current: (v: string) => `Masz ${v}. Aplikacja uruchomi się ponownie, a postęp i paczki zostaną.`,
+    install: "Zainstaluj teraz",
+    later: "Później",
+    downloading: (pct: number | null) => (pct === null ? "Pobieranie…" : `Pobieranie… ${pct}%`),
+    restarting: "Instalowanie, aplikacja zaraz się uruchomi ponownie…",
+    failed: "Nie udało się zainstalować aktualizacji. Spróbuj później albo pobierz instalator z GitHuba.",
+  },
+
   stats: {
     title: "Twoje postępy",
     level: (n: number) => `Poziom ${n}`,
