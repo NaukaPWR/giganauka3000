@@ -2,9 +2,9 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ErrorBox } from "../components/ErrorBox";
 import { pl } from "../i18n/pl";
-import { exportDraft, getDraft, saveDraft, type Bump } from "../lib/api";
+import { catalogCanPublish, catalogPublish, exportDraft, getDraft, saveDraft, type Bump } from "../lib/api";
 import { describeError, issueMessage, type ErrorView } from "../lib/errors";
-import type { Issue, ItemType, Pack } from "../lib/types";
+import type { CatalogError, Issue, ItemType, Pack } from "../lib/types";
 import { prune } from "./fields";
 import { ExamForm, MetaForm, SectionForm, SymbolsForm, type DraftCtx } from "./forms";
 import { ItemForm } from "./ItemForm";
@@ -36,8 +36,35 @@ function ExportDialog({ draftKey, pack, issues, onClose, onInstalled }: {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ file: string; installed: boolean } | null>(null);
   const [error, setError] = useState<ErrorView | null>(null);
+  const [canPublish, setCanPublish] = useState(false);
+  const [confirmPublish, setConfirmPublish] = useState(false);
+  const [publishMsg, setPublishMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const d = t.exportDialog;
   const v = pack.meta.version;
+
+  useEffect(() => {
+    void catalogCanPublish().then(setCanPublish);
+  }, []);
+
+  async function publish() {
+    setConfirmPublish(false);
+    setPublishMsg(null);
+    setBusy(true);
+    try {
+      const entry = await catalogPublish(draftKey, bump, install);
+      setPublishMsg({ ok: true, text: d.published(entry.version) });
+      if (install) onInstalled();
+    } catch (e) {
+      const err = e as CatalogError;
+      if (err?.code === "versionExists") setPublishMsg({ ok: false, text: d.versionExists(err.version) });
+      else if (err?.code === "publish") {
+        setPublishMsg({ ok: false, text: `${d.publishStep(err.step)} ${d.publishRetry}` });
+        setBump("none");
+      } else setPublishMsg({ ok: false, text: describeError(e).message || d.failed });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function go() {
     setError(null);
@@ -48,6 +75,8 @@ function ExportDialog({ draftKey, pack, issues, onClose, onInstalled }: {
     try {
       const r = await exportDraft(draftKey, dest, bump, install);
       setDone({ file: dest.split(/[\\/]/).pop() ?? dest, installed: r.installed });
+      // The version is bumped now; publishing right after must not bump it again.
+      setBump("none");
       if (r.installed) onInstalled();
     } catch (e) {
       setError(describeError(e));
@@ -83,6 +112,28 @@ function ExportDialog({ draftKey, pack, issues, onClose, onInstalled }: {
             </label>
             {error && <ErrorBox title={d.failed} error={error} />}
           </>
+        )}
+        {canPublish && issues.length === 0 && (
+          <div className="publish-box">
+            <p className="field-label">{d.publishTitle}</p>
+            <p className="field-hint">{d.publishHint}</p>
+            {publishMsg && <p className={publishMsg.ok ? "notice" : "input-error"}>{publishMsg.text}</p>}
+            {confirmPublish ? (
+              <div className="confirm-inline">
+                {d.confirmPublish(pack.meta.title, bumped(v, bump))}
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => void publish()}>
+                  {d.confirmYes}
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmPublish(false)}>
+                  {d.confirmNo}
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="btn btn-outline" onClick={() => setConfirmPublish(true)} disabled={busy}>
+                {busy ? d.publishing : d.publish}
+              </button>
+            )}
+          </div>
         )}
         <div className="btn-row btn-row-end">
           <button type="button" className="btn btn-outline" onClick={onClose}>

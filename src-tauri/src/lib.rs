@@ -72,6 +72,62 @@ async fn catalog_list(state: State<'_, AppState>) -> Result<CatalogList, catalog
     }
 }
 
+/// True when the signed-in user may write to the catalog repository (owners); the publish
+/// button is hidden for everyone else.
+#[tauri::command]
+async fn catalog_can_publish(state: State<'_, AppState>) -> Result<bool, catalog::CatalogError> {
+    let social = state.social.clone();
+    Ok(catalog_blocking(move || {
+        let token = social.token()?;
+        let c = &social_config::CATALOG;
+        Ok(social::auth::group_access(&social.agent, &social.endpoints, &token, c.owner, c.repo)? == social::auth::Access::Write)
+    })
+    .await
+    .unwrap_or(false))
+}
+
+/// Exports the draft (version bump, validation) and publishes it to the catalog: release
+/// `<id>-v<version>`, asset `<id>-<version>.gnpack`, entry in `index.json`. Optionally also
+/// installs it in the library. Safe to repeat after a failure (use bump "none" then).
+#[tauri::command]
+async fn catalog_publish(state: State<'_, AppState>, key: String, bump: Bump, install: bool) -> Result<catalog::CatalogEntry, catalog::CatalogError> {
+    let dir = state.data_dir.join("downloads");
+    std::fs::create_dir_all(&dir)?;
+    let tmp = dir.join(format!("publish-{}.gnpack", packs::unique_suffix()));
+    let result = async {
+        let summary = state.drafts.export(&key, &tmp, bump, &today()).map_err(|error| catalog::CatalogError::Pack { error })?;
+        let (sha256, size) = catalog::file_digest(&tmp)?;
+        let entry = catalog::CatalogEntry {
+            id: summary.id.clone(),
+            title: summary.title.clone(),
+            course: summary.course.clone(),
+            version: summary.version.clone(),
+            description: summary.description.clone(),
+            size,
+            sha256,
+            release: format!("{}-v{}", summary.id, summary.version),
+            asset: format!("{}-{}.gnpack", summary.id, summary.version),
+            updated: Some(today()),
+        };
+        let social = state.social.clone();
+        let (file, e) = (tmp.clone(), entry.clone());
+        catalog_blocking(move || {
+            let token = social.token()?;
+            let c = &social_config::CATALOG;
+            let client = catalog::CatalogClient { agent: &social.agent, endpoints: &social.endpoints, token: &token, owner: c.owner, repo: c.repo };
+            client.publish(&file, &e, &format!("{} {}", e.title, e.version))
+        })
+        .await?;
+        if install {
+            state.packs.import(&tmp).map_err(|error| catalog::CatalogError::Pack { error })?;
+        }
+        Ok(entry)
+    }
+    .await;
+    let _ = std::fs::remove_file(&tmp);
+    result
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DownloadProgress {
@@ -642,7 +698,9 @@ pub fn run() {
             social_sync,
             social_delete_mine,
             catalog_list,
-            catalog_download
+            catalog_download,
+            catalog_can_publish,
+            catalog_publish
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

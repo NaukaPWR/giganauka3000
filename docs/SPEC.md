@@ -256,7 +256,7 @@ zapisuje się sam po każdej zmianie (także niekompletny) i po każdym zapisie 
 Eksport odmawia przy błędach, podbija wersję (poprawka / minor / major), ustawia `meta.updated` i pakuje deterministycznie,
 jak `tools/build_pack.py`; opcjonalnie od razu instaluje paczkę w bibliotece (postęp zostaje, bo jest przypięty do `id`).
 Nowe pytania dostają czytelne id `<dział>-<typ>-NN`; zmiana id pytania, które istniało przy otwarciu szkicu, pokazuje ostrzeżenie o utracie postępu.
-Publikacja do katalogu wymaga logowania i katalogu z M7.
+Publikacja do katalogu: §7 „Katalog paczek”.
 
 ## 7. Dystrybucja i dostęp
 
@@ -299,6 +299,10 @@ Paczki trzymane są jako **assety Releases**, nie jako pliki w repo. Paczki ze s
 - Pobranie: `GET /releases/tags/<release>` → id assetu → `GET /releases/assets/<id>` z `Accept: application/octet-stream`. GitHub odpowiada przekierowaniem do podpisanego adresu pliku; to drugie żądanie idzie **bez tokenu**.
 - Plik zapisuje się strumieniowo z liczeniem sha256 i limitem rozmiaru; niezgodny rozmiar, sha256 albo `meta.id`/`meta.version` w środku = odrzucenie (nic nie jest instalowane). Potem zwykły import z walidacją.
 - Ostatnia lista jest w `catalog-cache.json`, więc zakładka „Paczki od roku” pokazuje ją też bez sieci.
+- **Publikacja z edytora** (okno eksportu, tylko gdy użytkownik ma zapis do `giganauka-paczki`; reszta nie widzi przycisku):
+  eksport z podbiciem wersji → Release z tagiem `<id>-v<wersja>` (tworzony, jeśli go nie ma) → asset `<id>-<wersja>.gnpack`
+  (pomijany, jeśli identyczny już jest; uszkodzony jest usuwany i wgrywany ponownie) → wpis w `index.json` (podmiana po `id`, ponowienie przy konflikcie).
+  Ta sama wersja z inną treścią jest odrzucana („podbij wersję”). Po błędzie ponowna publikacja z „bez zmiany” dokańcza brakujące kroki.
 
 ## 8. Pipeline: materiał → paczka
 

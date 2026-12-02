@@ -296,7 +296,7 @@ mod tests {
             (200, r#"{"sha":"s2"}"#),
             (200, r#"{}"#),
         ]);
-        let ep = Endpoints { web: base.clone(), api: base };
+        let ep = Endpoints::single(&base);
         let be = GitHubRepoBackend { agent: &ag, endpoints: &ep, token: "T", owner: "NaukaPWR", repo: "giganauka-postepy" };
         be.publish(&summary("oskar")).unwrap();
         be.publish(&summary("oskar")).unwrap();
@@ -332,7 +332,7 @@ mod tests {
             (200, Box::leak(file_ola.into_boxed_str())),
         ];
         let (base, _) = fake_server(replies);
-        let ep = Endpoints { web: base.clone(), api: base };
+        let ep = Endpoints::single(&base);
         let be = GitHubRepoBackend { agent: &ag, endpoints: &ep, token: "T", owner: "o", repo: "r" };
         let known = BTreeMap::from([("oskar".to_string(), "same".to_string())]);
         let got = be.fetch_all(&known).unwrap();
@@ -359,7 +359,7 @@ mod tests {
             (200, r#"{"sha":"s9"}"#),
             (200, r#"{}"#),
         ]);
-        let ep = Endpoints { web: base.clone(), api: base };
+        let ep = Endpoints::single(&base);
         let be = GitHubRepoBackend { agent: &ag, endpoints: &ep, token: "T", owner: "o", repo: "r" };
         assert!(be.fetch_all(&BTreeMap::new()).unwrap().is_empty());
         assert!(!be.delete_mine("oskar").unwrap());

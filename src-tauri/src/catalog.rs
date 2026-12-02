@@ -59,6 +59,10 @@ pub enum CatalogError {
     Pack { error: PackError },
     GitHub { status: u16, detail: String },
     Storage { detail: String },
+    /// This version is already in the catalog with different content: bump the version.
+    VersionExists { version: String },
+    /// Publishing stopped at `step` (release / asset / index); publishing again continues from there.
+    Publish { step: String, status: u16, detail: String },
 }
 
 impl From<AuthError> for CatalogError {
@@ -256,6 +260,146 @@ impl CatalogClient<'_> {
     }
 }
 
+// ------------------------------------------------------------------ publishing (owners only)
+
+fn publish_err(step: &str, status: u16, v: &Value) -> CatalogError {
+    CatalogError::Publish { step: step.into(), status, detail: v["message"].as_str().unwrap_or("").into() }
+}
+
+/// SHA-256 (hex) and size of a file, read in chunks.
+pub fn file_digest(path: &Path) -> std::io::Result<(String, u64)> {
+    let mut f = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut size = 0u64;
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        size += n as u64;
+        hasher.update(&buf[..n]);
+    }
+    Ok((hasher.finalize().iter().map(|b| format!("{b:02x}")).collect(), size))
+}
+
+impl CatalogClient<'_> {
+    fn send(&self, method: &str, url: &str, content_type: &str, body: Vec<u8>) -> Result<(u16, Value), CatalogError> {
+        let auth = format!("Bearer {}", self.token);
+        let req = match method {
+            "POST" => self.agent.post(url),
+            "PUT" => self.agent.put(url),
+            _ => self.agent.delete(url).force_send_body(),
+        };
+        let mut resp = req
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("Authorization", &auth)
+            .header("Content-Type", content_type)
+            .send(&body[..])
+            .map_err(net)?;
+        let status = resp.status().as_u16();
+        let v: Value = resp.body_mut().read_json().unwrap_or(Value::Null);
+        Ok((status, v))
+    }
+
+    fn repo_url(&self, path: &str) -> String {
+        format!("{}/repos/{}/{}{path}", self.endpoints.api, self.owner, self.repo)
+    }
+
+    /// Publishes `file` as `entry`: release `entry.release` (created if missing), asset
+    /// `entry.asset` (uploaded unless an identical one is there) and the entry in `index.json`.
+    /// Safe to run again after a failure: finished steps are skipped.
+    pub fn publish(&self, file: &Path, entry: &CatalogEntry, release_name: &str) -> Result<(), CatalogError> {
+        // 1. Release.
+        let (status, mut release) = self.json(&format!("/releases/tags/{}", entry.release))?;
+        if status == 404 {
+            let body = serde_json::json!({
+                "tag_name": entry.release, "name": release_name,
+                "body": format!("{} {}", entry.title, entry.version), "draft": false, "prerelease": false,
+            });
+            let (st, v) = self.send("POST", &self.repo_url("/releases"), "application/json", body.to_string().into_bytes())?;
+            if st != 201 {
+                return Err(publish_err("release", st, &v));
+            }
+            release = v;
+        } else if status != 200 {
+            return Err(publish_err("release", status, &release));
+        }
+        let release_id = release["id"].as_u64().ok_or_else(|| publish_err("release", status, &release))?;
+
+        // 2. Asset.
+        let existing = release["assets"].as_array().into_iter().flatten().find(|a| a["name"] == entry.asset.as_str()).cloned();
+        let mut upload = true;
+        if let Some(a) = existing {
+            let uploaded = a["state"] == "uploaded";
+            let digest = a["digest"].as_str().map(|d| d.trim_start_matches("sha256:").to_ascii_lowercase());
+            let same = match &digest {
+                Some(d) => *d == entry.sha256,
+                None => a["size"].as_u64() == Some(entry.size),
+            };
+            if uploaded && same {
+                upload = false;
+            } else if uploaded {
+                return Err(CatalogError::VersionExists { version: entry.version.clone() });
+            } else if let Some(id) = a["id"].as_u64() {
+                // A broken earlier upload: remove it and upload again.
+                let (st, v) = self.send("DELETE", &self.repo_url(&format!("/releases/assets/{id}")), "application/json", Vec::new())?;
+                if st != 204 && st != 404 {
+                    return Err(publish_err("asset", st, &v));
+                }
+            }
+        }
+        if upload {
+            let bytes = fs::read(file)?;
+            let url = format!("{}/repos/{}/{}/releases/{release_id}/assets?name={}", self.endpoints.uploads, self.owner, self.repo, entry.asset);
+            let (st, v) = self.send("POST", &url, "application/octet-stream", bytes)?;
+            if st != 201 {
+                return Err(publish_err("asset", st, &v));
+            }
+        }
+
+        // 3. index.json (one retry when someone else changed it in the meantime).
+        for attempt in 0..2 {
+            let (st, current) = self.json("/contents/index.json")?;
+            let (sha, mut index) = match st {
+                200 => {
+                    let raw: String = current["content"].as_str().unwrap_or("").chars().filter(|c| !c.is_whitespace()).collect();
+                    let bytes = base64::engine::general_purpose::STANDARD.decode(raw).map_err(|e| CatalogError::InvalidIndex { detail: e.to_string() })?;
+                    let v: Value = serde_json::from_slice(&bytes).map_err(|e| CatalogError::InvalidIndex { detail: e.to_string() })?;
+                    (current["sha"].as_str().map(String::from), v)
+                }
+                404 => (None, serde_json::json!({ "format": FORMAT, "packs": [] })),
+                _ => return Err(publish_err("index", st, &current)),
+            };
+            if index["format"] != FORMAT {
+                return Err(CatalogError::InvalidIndex { detail: "format".into() });
+            }
+            let new_entry = serde_json::to_value(entry).map_err(|e| CatalogError::Storage { detail: e.to_string() })?;
+            let packs = index["packs"].as_array_mut().ok_or(CatalogError::InvalidIndex { detail: "packs".into() })?;
+            match packs.iter_mut().find(|p| p["id"] == entry.id.as_str()) {
+                Some(p) => *p = new_entry,
+                None => packs.push(new_entry),
+            }
+            let text = serde_json::to_string_pretty(&index).map_err(|e| CatalogError::Storage { detail: e.to_string() })? + "\n";
+            let mut body = serde_json::json!({
+                "message": format!("Publish {} {}", entry.id, entry.version),
+                "content": base64::engine::general_purpose::STANDARD.encode(text),
+            });
+            if let Some(sha) = sha {
+                body["sha"] = Value::String(sha);
+            }
+            let (st, v) = self.send("PUT", &self.repo_url("/contents/index.json"), "application/json", body.to_string().into_bytes())?;
+            match st {
+                200 | 201 => return Ok(()),
+                409 | 422 if attempt == 0 => continue,
+                _ => return Err(publish_err("index", st, &v)),
+            }
+        }
+        Err(CatalogError::Publish { step: "index".into(), status: 409, detail: "conflict".into() })
+    }
+}
+
 /// Download → verify → check id/version inside → import. The temporary file is always removed.
 pub fn install(client: &CatalogClient, store: &PackStore, entry: &CatalogEntry, tmp_dir: &Path, progress: &dyn Fn(u64, u64)) -> Result<PackSummary, CatalogError> {
     fs::create_dir_all(tmp_dir)?;
@@ -393,6 +537,77 @@ mod tests {
         CatalogClient { agent: ag, endpoints: ep, token: "SECRET-TOKEN", owner: "NaukaPWR", repo: "giganauka-paczki" }
     }
 
+    fn leak(s: String) -> &'static str {
+        Box::leak(s.into_boxed_str())
+    }
+
+    fn pack_file(dir: &Path) -> (PathBuf, CatalogEntry) {
+        let bytes = demo_bytes();
+        let path = dir.join("demo.gnpack");
+        fs::write(&path, &bytes).unwrap();
+        (path, entry(&bytes))
+    }
+
+    #[test]
+    fn publish_creates_release_uploads_asset_and_updates_index() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (file, e) = pack_file(tmp.path());
+        let other = json!({ "id": "pwr-w5-oze", "title": "OZE", "version": "1.0.0" });
+        let idx = base64::engine::general_purpose::STANDARD.encode(json!({ "format": FORMAT, "packs": [other] }).to_string());
+        let (base, seen) = fake_server(vec![
+            (404, r#"{"message":"Not Found"}"#),
+            (201, r#"{"id":7,"assets":[]}"#),
+            (201, r#"{"id":9}"#),
+            (200, leak(json!({ "sha": "i1", "content": idx }).to_string())),
+            (200, r#"{}"#),
+        ]);
+        let ag = agent();
+        let ep = Endpoints::single(&base);
+        client(&ag, &ep).publish(&file, &e, "Demo 1.0.1").unwrap();
+        let log = seen.lock().unwrap();
+        assert!(log[1].starts_with("POST /repos/NaukaPWR/giganauka-paczki/releases ") && log[1].contains("\"tag_name\":\"demo-elektrotechnika-v1.0.1\""), "{}", log[1]);
+        assert!(log[2].starts_with("POST /repos/NaukaPWR/giganauka-paczki/releases/7/assets?name=demo-elektrotechnika-1.0.1.gnpack"), "{}", &log[2][..120]);
+        let put = &log[4];
+        assert!(put.starts_with("PUT /repos/NaukaPWR/giganauka-paczki/contents/index.json") && put.contains("\"sha\":\"i1\""));
+        let content = put.split("\"content\":\"").nth(1).unwrap().split('"').next().unwrap();
+        let new_index: Value = serde_json::from_slice(&base64::engine::general_purpose::STANDARD.decode(content).unwrap()).unwrap();
+        let ids: Vec<&str> = new_index["packs"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, vec!["pwr-w5-oze", "demo-elektrotechnika"]);
+        assert_eq!(new_index["packs"][1]["sha256"], e.sha256.as_str());
+    }
+
+    #[test]
+    fn publish_again_skips_finished_steps_and_refuses_changed_content() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (file, e) = pack_file(tmp.path());
+        let ag = agent();
+
+        // Release and identical asset already there: only the index is written.
+        let done = json!({ "id": 7, "assets": [{ "name": e.asset, "id": 9, "state": "uploaded", "digest": format!("sha256:{}", e.sha256) }] });
+        let (base, seen) = fake_server(vec![(200, leak(done.to_string())), (404, r#"{}"#), (201, r#"{}"#)]);
+        let ep = Endpoints::single(&base);
+        client(&ag, &ep).publish(&file, &e, "Demo").unwrap();
+        let log = seen.lock().unwrap();
+        assert_eq!(log.len(), 3, "{log:?}");
+        assert!(log[2].starts_with("PUT /repos/NaukaPWR/giganauka-paczki/contents/index.json") && !log[2].contains("\"sha\""));
+        drop(log);
+
+        // Same version, different content → refuse.
+        let changed = json!({ "id": 7, "assets": [{ "name": e.asset, "id": 9, "state": "uploaded", "digest": "sha256:00" }] });
+        let (base, _) = fake_server(vec![(200, leak(changed.to_string()))]);
+        let ep = Endpoints::single(&base);
+        assert!(matches!(client(&ag, &ep).publish(&file, &e, "Demo"), Err(CatalogError::VersionExists { .. })));
+
+        // A broken earlier upload is deleted and uploaded again.
+        let partial = json!({ "id": 7, "assets": [{ "name": e.asset, "id": 9, "state": "new" }] });
+        let (base, seen) = fake_server(vec![(200, leak(partial.to_string())), (204, ""), (201, r#"{}"#), (404, r#"{}"#), (201, r#"{}"#)]);
+        let ep = Endpoints::single(&base);
+        client(&ag, &ep).publish(&file, &e, "Demo").unwrap();
+        let log = seen.lock().unwrap();
+        assert!(log[1].starts_with("DELETE /repos/NaukaPWR/giganauka-paczki/releases/assets/9"));
+        assert!(log[2].starts_with("POST /repos/NaukaPWR/giganauka-paczki/releases/7/assets"));
+    }
+
     #[test]
     fn index_entries_are_checked_one_by_one() {
         let good = json!({ "id": "pwr-w5-oze", "title": "OZE", "version": "1.0.0", "size": 10, "sha256": "A".repeat(64),
@@ -419,7 +634,7 @@ mod tests {
         let body: &'static str = Box::leak(json!({ "content": content }).to_string().into_boxed_str());
         let (base, seen) = fake_server(vec![(200, body), (404, r#"{}"#), (200, r#"{}"#), (404, r#"{}"#), (404, r#"{}"#)]);
         let ag = agent();
-        let ep = Endpoints { web: base.clone(), api: base };
+        let ep = Endpoints::single(&base);
         let c = client(&ag, &ep);
         assert!(c.index().unwrap().is_empty());
         // No index.json yet but the repo is visible → empty catalog.
@@ -434,7 +649,7 @@ mod tests {
         let bytes = demo_bytes();
         let (api, seen, saw_auth) = servers(bytes.clone());
         let ag = agent();
-        let ep = Endpoints { web: api.clone(), api };
+        let ep = Endpoints::single(&api);
         let tmp = tempfile::tempdir().unwrap();
         let store = PackStore::new(tmp.path().join("packs")).unwrap();
         let reports = Mutex::new(Vec::new());
@@ -459,19 +674,19 @@ mod tests {
         let mut bad = entry(&bytes);
         bad.sha256 = "0".repeat(64);
         let (api, _, _) = servers(bytes.clone());
-        let ep = Endpoints { web: api.clone(), api };
+        let ep = Endpoints::single(&api);
         assert!(matches!(install(&client(&ag, &ep), &store, &bad, tmp.path(), &|_, _| {}), Err(CatalogError::Checksum)));
 
         let mut small = entry(&bytes);
         small.size = 100;
         let (api, _, _) = servers(bytes.clone());
-        let ep = Endpoints { web: api.clone(), api };
+        let ep = Endpoints::single(&api);
         assert!(matches!(install(&client(&ag, &ep), &store, &small, tmp.path(), &|_, _| {}), Err(CatalogError::TooLarge)));
 
         let mut other = entry(&bytes);
         other.version = "9.9.9".into();
         let (api, _, _) = servers(bytes.clone());
-        let ep = Endpoints { web: api.clone(), api };
+        let ep = Endpoints::single(&api);
         assert!(matches!(install(&client(&ag, &ep), &store, &other, tmp.path(), &|_, _| {}), Err(CatalogError::Mismatch { .. })));
 
         assert!(store.list().unwrap().is_empty());

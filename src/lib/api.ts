@@ -2,6 +2,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
+  CatalogEntry,
   CatalogList,
   DayActivity,
   DeviceCode,
@@ -65,6 +66,9 @@ export interface DownloadProgress {
   received: number;
   total: number;
 }
+export const catalogCanPublish = () => invoke<boolean>("catalog_can_publish").catch(() => false);
+/** Owners only: export + release + asset + index.json. Repeat with bump "none" after a failure. */
+export const catalogPublish = (key: string, bump: Bump, install: boolean) => invoke<CatalogEntry>("catalog_publish", { key, bump, install });
 export const onCatalogProgress = (cb: (p: DownloadProgress) => void) => listen<DownloadProgress>("catalog-progress", (e) => cb(e.payload));
 
 // Pack editor (drafts)

@@ -391,7 +391,9 @@ export type CatalogError =
   | { code: "mismatch"; detail: string }
   | { code: "pack"; error: PackError }
   | { code: "gitHub"; status: number; detail: string }
-  | { code: "storage"; detail: string };
+  | { code: "storage"; detail: string }
+  | { code: "versionExists"; version: string }
+  | { code: "publish"; step: "release" | "asset" | "index"; status: number; detail: string };
 
 export interface FriendSummary {
   login: string;

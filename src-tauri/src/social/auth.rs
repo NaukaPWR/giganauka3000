@@ -16,11 +16,21 @@ pub struct Endpoints {
     pub web: String,
     /// https://api.github.com
     pub api: String,
+    /// https://uploads.github.com (release assets)
+    pub uploads: String,
 }
 
 impl Default for Endpoints {
     fn default() -> Self {
-        Self { web: "https://github.com".into(), api: "https://api.github.com".into() }
+        Self { web: "https://github.com".into(), api: "https://api.github.com".into(), uploads: "https://uploads.github.com".into() }
+    }
+}
+
+impl Endpoints {
+    /// Everything on one base URL (tests).
+    #[cfg(test)]
+    pub fn single(base: &str) -> Self {
+        Self { web: base.into(), api: base.into(), uploads: base.into() }
     }
 }
 
@@ -474,7 +484,7 @@ pub mod tests {
     }
 
     fn ep(base: &str) -> Endpoints {
-        Endpoints { web: base.to_string(), api: base.to_string() }
+        Endpoints::single(base)
     }
 
     #[derive(Default)]

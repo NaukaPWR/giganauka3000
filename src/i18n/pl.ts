@@ -595,6 +595,19 @@ export const pl = {
       installed: "Paczka jest też w bibliotece.",
       failed: "Eksport się nie udał.",
       close: "Zamknij",
+      publishTitle: "Katalog NaukaPWR",
+      publishHint: "Opublikowana paczka trafia do „Paczek od roku” u wszystkich z zespołu. Wersję wybierasz wyżej.",
+      publish: "Opublikuj w katalogu",
+      confirmPublish: (title: string, version: string) => `Opublikować „${title}” w wersji ${version} dla całego zespołu?`,
+      confirmYes: "Tak, opublikuj",
+      confirmNo: "Nie",
+      publishing: "Publikuję…",
+      published: (version: string) => `Opublikowano wersję ${version}. Znajomi zobaczą ją w „Paczkach od roku”.`,
+      versionExists: (version: string) => `Wersja ${version} jest już w katalogu z inną treścią. Wybierz nowszą wersję.`,
+      publishStep: (step: string) =>
+        ({ release: "Nie udało się utworzyć wydania.", asset: "Nie udało się wgrać pliku paczki.", index: "Nie udało się zaktualizować katalogu." })[step] ??
+        "Publikacja się nie udała.",
+      publishRetry: "Wersja jest już podbita, więc przy ponownej próbie wybrałem „bez zmiany”. Opublikuj jeszcze raz, a dokończę brakujące kroki.",
     },
   },
 
