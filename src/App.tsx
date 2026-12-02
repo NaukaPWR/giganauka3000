@@ -277,6 +277,14 @@ function App() {
             onNotes={(sectionId) => setRoute({ name: "notes", packId: route.packId, sectionId })}
             onStudy={(mode, sectionId) => startStudy(route.packId, mode, sectionId)}
             onExam={() => setRoute({ name: "exam", packId: route.packId, session: Date.now() })}
+            onDeleted={(forgotProgress) => {
+              const title = current.pack.meta.title;
+              setLoaded(null);
+              setRoute({ name: "library" });
+              void refreshPacks();
+              if (forgotProgress) loadStudyState().then(setStudy).catch((e) => console.error("load_study_state failed", e));
+              setToasts((prev) => [...prev, { id: `deleted-${Date.now()}`, kind: "info", text: pl.pack.delete.done(title) }]);
+            }}
           />
         );
       } else if (route.name === "exam") {

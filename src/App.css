@@ -276,6 +276,25 @@ kbd {
   background: var(--surface-2);
 }
 
+.btn-danger {
+  background: var(--bad);
+  color: var(--on-accent);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--bad-ink);
+}
+
+/* A destructive action that should not draw the eye until needed. */
+.btn-quiet-danger {
+  color: var(--muted);
+}
+
+.btn-quiet-danger:hover:not(:disabled) {
+  background: var(--bad-bg);
+  color: var(--bad-ink);
+}
+
 .btn-sm {
   min-height: 34px;
   padding: 0 14px;
@@ -2109,7 +2128,8 @@ kbd {
   color: var(--xp);
 }
 
-.toast-badge .toast-icon {
+.toast-badge .toast-icon,
+.toast-info .toast-icon {
   background: var(--good-bg);
   color: var(--good);
 }
@@ -3328,6 +3348,40 @@ textarea.input {
 
 .btn-row-end {
   justify-content: flex-end;
+}
+
+.modal-lead {
+  margin: 0;
+  font-weight: 700;
+}
+
+.modal p.muted {
+  margin: 0;
+}
+
+.pack-footer {
+  display: flex;
+  justify-content: center;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.catalog-withdraw {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bad-bg);
+  color: var(--bad-ink);
+}
+
+.catalog-withdraw p {
+  margin: 0;
+}
+
+.catalog-withdraw .question {
+  font-weight: 800;
 }
 
 /* ---------- small windows ---------- */

@@ -206,6 +206,22 @@ async fn catalog_publish(state: State<'_, AppState>, key: String, bump: Bump, in
     result
 }
 
+/// Takes a pack out of the catalog (owners only; GitHub refuses everyone else): the entry in
+/// `index.json`, then all its releases and tags. Installed copies on other computers stay.
+#[tauri::command]
+async fn catalog_withdraw(state: State<'_, AppState>, id: String) -> Result<(), catalog::CatalogError> {
+    if !packs::is_valid_id(&id) {
+        return Err(catalog::CatalogError::NotFound { what: "pack".into() });
+    }
+    let social = state.social.clone();
+    catalog_blocking(move || {
+        let token = social.token()?;
+        let c = &social_config::CATALOG;
+        catalog::CatalogClient { agent: &social.agent, endpoints: &social.endpoints, token: &token, owner: c.owner, repo: c.repo }.withdraw(&id)
+    })
+    .await
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DownloadProgress {
@@ -587,6 +603,17 @@ async fn list_packs(state: State<'_, AppState>) -> Result<Vec<PackSummary>, Pack
     state.packs.list()
 }
 
+/// Removes an installed pack from this computer. With `forget_progress` its Leitner boxes and
+/// exam history go too; XP, the streak, the answer history and badges always stay.
+#[tauri::command]
+async fn delete_pack(state: State<'_, AppState>, id: String, forget_progress: bool) -> Result<(), PackError> {
+    state.packs.remove(&id)?;
+    if forget_progress {
+        state.study.forget_pack(&id)?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn get_pack(state: State<'_, AppState>, id: String) -> Result<LoadedPack, PackError> {
     state.packs.load(&id)
@@ -807,6 +834,8 @@ pub fn run() {
             catalog_download,
             catalog_can_publish,
             catalog_publish,
+            catalog_withdraw,
+            delete_pack,
             take_pending_opens,
             progress_export,
             progress_import,

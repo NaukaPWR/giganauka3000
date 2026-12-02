@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ErrorBox } from "../components/ErrorBox";
 import { pl } from "../i18n/pl";
-import { catalogDownload, catalogList, onCatalogProgress } from "../lib/api";
+import { catalogCanPublish, catalogDownload, catalogList, catalogWithdraw, onCatalogProgress } from "../lib/api";
 import { describeError } from "../lib/errors";
 import { catalogState, formatBytes } from "../lib/version";
 import type { CatalogError, CatalogList, PackSummary } from "../lib/types";
@@ -13,7 +13,7 @@ function errorText(e: unknown): string {
   return (code && t.errors[code]) || t.errors.gitHub;
 }
 
-/** "Paczki od roku": the NaukaPWR catalog with download / update. */
+/** "Paczki od roku": the NaukaPWR catalog with download / update, and withdrawing for catalog owners. */
 export function CatalogPanel({ installed, onInstalled, onGoToLogin }: {
   installed: PackSummary[];
   onInstalled: () => void;
@@ -24,6 +24,9 @@ export function CatalogPanel({ installed, onInstalled, onGoToLogin }: {
   const [busy, setBusy] = useState<{ id: string; pct: number } | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [failed, setFailed] = useState<{ id: string; error: unknown } | null>(null);
+  // Catalog owners (write access to giganauka-paczki) may withdraw packs; nobody else sees the button.
+  const [canWithdraw, setCanWithdraw] = useState(false);
+  const [withdraw, setWithdraw] = useState<{ id: string; busy: boolean; error: string | null } | null>(null);
 
   const load = () => {
     setError(null);
@@ -34,6 +37,9 @@ export function CatalogPanel({ installed, onInstalled, onGoToLogin }: {
 
   useEffect(() => {
     load();
+    catalogCanPublish()
+      .then(setCanWithdraw)
+      .catch(() => setCanWithdraw(false));
     let stop: (() => void) | undefined;
     onCatalogProgress((p) => setBusy((b) => (b && b.id === p.id ? { id: p.id, pct: Math.floor((p.received / Math.max(1, p.total)) * 100) } : b)))
       .then((fn) => (stop = fn))
@@ -53,6 +59,21 @@ export function CatalogPanel({ installed, onInstalled, onGoToLogin }: {
       setFailed({ id, error: e });
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function confirmWithdraw(id: string, title: string) {
+    setDone(null);
+    setWithdraw({ id, busy: true, error: null });
+    try {
+      await catalogWithdraw(id);
+      setWithdraw(null);
+      setDone(t.withdraw.done(title));
+      load();
+    } catch (e) {
+      const err = e as CatalogError;
+      const text = err?.code === "publish" ? t.withdraw.failedStep(err.step) : errorText(e);
+      setWithdraw({ id, busy: false, error: text });
     }
   }
 
@@ -115,6 +136,28 @@ export function CatalogPanel({ installed, onInstalled, onGoToLogin }: {
                     <button type="button" className="btn btn-primary btn-sm" disabled={!!busy} onClick={() => void download(p.id, p.title)}>
                       {isBusy ? (busy.pct >= 100 ? t.verifying : t.downloading(busy.pct)) : state === "update" ? t.update(mine!.version, p.version) : t.download}
                     </button>
+                  </div>
+                )}
+                {canWithdraw && withdraw?.id !== p.id && (
+                  <div className="unit-actions">
+                    <button type="button" className="btn btn-ghost btn-sm btn-quiet-danger" disabled={!!busy || !!withdraw?.busy} onClick={() => setWithdraw({ id: p.id, busy: false, error: null })}>
+                      {t.withdraw.open}
+                    </button>
+                  </div>
+                )}
+                {withdraw?.id === p.id && (
+                  <div className="catalog-withdraw" role="alertdialog" aria-label={t.withdraw.question(p.title)}>
+                    <p className="question">{t.withdraw.question(p.title)}</p>
+                    <p>{t.withdraw.detail}</p>
+                    {withdraw.error && <p className="input-error">{withdraw.error}</p>}
+                    <div className="btn-row">
+                      <button type="button" className="btn btn-danger btn-sm" disabled={withdraw.busy} onClick={() => void confirmWithdraw(p.id, p.title)}>
+                        {withdraw.busy ? t.withdraw.busy : t.withdraw.confirm}
+                      </button>
+                      <button type="button" className="btn btn-ghost btn-sm" disabled={withdraw.busy} onClick={() => setWithdraw(null)}>
+                        {t.withdraw.cancel}
+                      </button>
+                    </div>
                   </div>
                 )}
                 {failed?.id === p.id && (

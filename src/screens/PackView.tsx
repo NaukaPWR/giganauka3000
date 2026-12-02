@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
+import { DeletePackDialog } from "./DeletePackDialog";
 import { pl } from "../i18n/pl";
 import { listExams } from "../lib/api";
 import { relativeDay } from "../lib/exam";
@@ -14,6 +15,7 @@ interface Props {
   onNotes: (sectionId: string) => void;
   onStudy: (mode: StudyMode, sectionId?: string) => void;
   onExam: () => void;
+  onDeleted: (forgotProgress: boolean) => void;
 }
 
 interface Group {
@@ -49,8 +51,9 @@ function sectionTag(pct: number, started: boolean): { label: string; cls: string
   return { label: `${pct}%`, cls: "tag-neutral" };
 }
 
-export function PackView({ loaded, progress, today, onNotes, onStudy, onExam }: Props) {
+export function PackView({ loaded, progress, today, onNotes, onStudy, onExam, onDeleted }: Props) {
   const { pack } = loaded;
+  const [deleting, setDeleting] = useState(false);
   const packProgress = progress[pack.meta.id];
   const groups = groupSections(pack.sections);
   const anyGroup = groups.some((g) => g.title !== null);
@@ -154,6 +157,14 @@ export function PackView({ loaded, progress, today, onNotes, onStudy, onExam }: 
           </ul>
         </section>
       ))}
+      <footer className="pack-footer">
+        <button type="button" className="btn btn-ghost btn-sm btn-quiet-danger" onClick={() => setDeleting(true)}>
+          {pl.pack.delete.open}
+        </button>
+      </footer>
+      {deleting && (
+        <DeletePackDialog packId={pack.meta.id} title={pack.meta.title} onCancel={() => setDeleting(false)} onDeleted={onDeleted} />
+      )}
     </main>
   );
 }

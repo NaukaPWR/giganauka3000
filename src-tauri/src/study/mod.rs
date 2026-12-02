@@ -410,6 +410,17 @@ impl StudyStore {
     }
 
     /// Small local settings (sharing switch, display name, cached GitHub login).
+    /// Forgets the learning progress of one pack: Leitner boxes and exam history. Answers stay,
+    /// because XP, the streak and the activity chart are counted from them; badges stay too.
+    pub fn forget_pack(&self, pack_id: &str) -> Result<(), PackError> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM items WHERE pack_id = ?1", params![pack_id])?;
+        tx.execute("DELETE FROM exams WHERE pack_id = ?1", params![pack_id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn setting(&self, key: &str) -> Result<Option<String>, PackError> {
         let conn = self.conn();
         Ok(conn.query_row("SELECT value FROM meta WHERE key = ?1", params![format!("setting.{key}")], |r| r.get(0)).optional()?)
@@ -811,6 +822,34 @@ mod tests {
         assert_eq!(store.setting("share").unwrap().as_deref(), Some("1"));
         store.set_setting("share", None).unwrap();
         assert_eq!(store.setting("share").unwrap(), None);
+    }
+
+    #[test]
+    fn forgetting_a_pack_keeps_xp_streak_badges_and_other_packs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = StudyStore::open(&tmp.path().join("study.db"), None).unwrap();
+        let today = d("2026-12-01");
+        let sec = vec!["q1".to_string()];
+        let none: Vec<String> = Vec::new();
+        // q1 is the whole section → "section mastered" badge after enough good answers.
+        for at in 1..=5 {
+            store.record(&item("q1", "mcq", &sec), Outcome::Good, 0, at, today).unwrap();
+        }
+        let grading = exam::config(&serde_json::Value::Null).grading;
+        store.record_exam("p", &[(item("q2", "mcq", &none), Some(Outcome::Good))], &grading, 60, 10, today).unwrap();
+        let other = AnsweredItem { pack_id: "inna", item_id: "x1", item_type: "mcq", difficulty: None, section_id: "s", section_items: &none };
+        store.record(&other, Outcome::Good, 0, 20, today).unwrap();
+        let before = store.state(today).unwrap();
+
+        store.forget_pack("p").unwrap();
+        let after = store.state(today).unwrap();
+        assert!(!after.items.contains_key("p"));
+        assert!(after.items["inna"].contains_key("x1"));
+        assert!(store.exams(Some("p"), 10).unwrap().is_empty());
+        assert_eq!(after.stats.xp, before.stats.xp);
+        assert_eq!(after.stats.streak, before.stats.streak);
+        assert_eq!(after.badges.len(), before.badges.len());
+        assert!(!after.badges.is_empty());
     }
 
     #[test]

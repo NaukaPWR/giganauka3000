@@ -178,6 +178,19 @@ impl PackStore {
         Ok(out)
     }
 
+    /// Deletes an installed pack. The directory is renamed first, so a half-deleted pack never
+    /// shows up in the library.
+    pub fn remove(&self, id: &str) -> Result<(), PackError> {
+        let dir = self.root.join(id);
+        if !is_valid_id(id) || !dir.is_dir() {
+            return Err(PackError::NotFound);
+        }
+        let trash = self.root.join(format!(".removed-{id}-{}", unique_suffix()));
+        fs::rename(&dir, &trash)?;
+        let _ = fs::remove_dir_all(&trash);
+        Ok(())
+    }
+
     pub fn load(&self, id: &str) -> Result<LoadedPack, PackError> {
         if !is_valid_id(id) {
             return Err(PackError::NotFound);
@@ -277,6 +290,19 @@ mod tests {
         }
         w.finish().unwrap();
         path
+    }
+
+    #[test]
+    fn removes_an_installed_pack_and_nothing_else() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = PackStore::new(tmp.path().join("packs")).unwrap();
+        store.import(&repo_root().join("examples/demo-elektrotechnika.gnpack")).unwrap();
+        assert!(matches!(store.remove("../packs"), Err(PackError::NotFound)));
+        assert!(matches!(store.remove("brak"), Err(PackError::NotFound)));
+        store.remove("demo-elektrotechnika").unwrap();
+        assert!(store.list().unwrap().is_empty());
+        assert_eq!(fs::read_dir(tmp.path().join("packs")).unwrap().count(), 0);
+        assert!(matches!(store.load("demo-elektrotechnika"), Err(PackError::NotFound)));
     }
 
     #[test]

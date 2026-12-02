@@ -393,7 +393,7 @@ export type CatalogError =
   | { code: "gitHub"; status: number; detail: string }
   | { code: "storage"; detail: string }
   | { code: "versionExists"; version: string }
-  | { code: "publish"; step: "release" | "asset" | "index"; status: number; detail: string };
+  | { code: "publish"; step: "release" | "asset" | "index" | "tag"; status: number; detail: string };
 
 export interface FriendSummary {
   login: string;

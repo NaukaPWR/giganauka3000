@@ -359,7 +359,20 @@ impl CatalogClient<'_> {
             }
         }
 
-        // 3. index.json (one retry when someone else changed it in the meantime).
+        // 3. index.json: replace this pack's entry or add it.
+        let new_entry = serde_json::to_value(entry).map_err(|e| CatalogError::Storage { detail: e.to_string() })?;
+        self.update_index(&format!("Publish {} {}", entry.id, entry.version), |packs| {
+            match packs.iter_mut().find(|p| p["id"] == entry.id.as_str()) {
+                Some(p) => *p = new_entry.clone(),
+                None => packs.push(new_entry.clone()),
+            }
+            true
+        })
+    }
+
+    /// Read-modify-write of `index.json` through the Contents API, with one retry when someone
+    /// else changed it in the meantime. `change` returns false when there is nothing to write.
+    fn update_index(&self, message: &str, mut change: impl FnMut(&mut Vec<Value>) -> bool) -> Result<(), CatalogError> {
         for attempt in 0..2 {
             let (st, current) = self.json("/contents/index.json")?;
             let (sha, mut index) = match st {
@@ -375,15 +388,13 @@ impl CatalogClient<'_> {
             if index["format"] != FORMAT {
                 return Err(CatalogError::InvalidIndex { detail: "format".into() });
             }
-            let new_entry = serde_json::to_value(entry).map_err(|e| CatalogError::Storage { detail: e.to_string() })?;
             let packs = index["packs"].as_array_mut().ok_or(CatalogError::InvalidIndex { detail: "packs".into() })?;
-            match packs.iter_mut().find(|p| p["id"] == entry.id.as_str()) {
-                Some(p) => *p = new_entry,
-                None => packs.push(new_entry),
+            if !change(packs) {
+                return Ok(());
             }
             let text = serde_json::to_string_pretty(&index).map_err(|e| CatalogError::Storage { detail: e.to_string() })? + "\n";
             let mut body = serde_json::json!({
-                "message": format!("Publish {} {}", entry.id, entry.version),
+                "message": message,
                 "content": base64::engine::general_purpose::STANDARD.encode(text),
             });
             if let Some(sha) = sha {
@@ -398,6 +409,53 @@ impl CatalogClient<'_> {
         }
         Err(CatalogError::Publish { step: "index".into(), status: 409, detail: "conflict".into() })
     }
+
+    /// Takes pack `id` out of the catalog: its `index.json` entry first (so nobody is offered
+    /// files that are gone), then every release of the pack (all versions) and their tags.
+    /// Safe to run again after a failure: what is already gone is skipped.
+    pub fn withdraw(&self, id: &str) -> Result<(), CatalogError> {
+        self.update_index(&format!("Withdraw {id}"), |packs| {
+            let before = packs.len();
+            packs.retain(|p| p["id"] != id);
+            packs.len() != before
+        })?;
+
+        let mut releases = Vec::new();
+        for page in 1.. {
+            let (st, v) = self.json(&format!("/releases?per_page=100&page={page}"))?;
+            if st != 200 {
+                return Err(publish_err("release", st, &v));
+            }
+            let list = v.as_array().cloned().unwrap_or_default();
+            for r in &list {
+                if let (Some(tag), Some(rid)) = (r["tag_name"].as_str(), r["id"].as_u64()) {
+                    if is_release_of(tag, id) {
+                        releases.push((rid, tag.to_string()));
+                    }
+                }
+            }
+            if list.len() < 100 {
+                break;
+            }
+        }
+        for (rid, tag) in releases {
+            let (st, v) = self.send("DELETE", &self.repo_url(&format!("/releases/{rid}")), "application/json", Vec::new())?;
+            if st != 204 && st != 404 {
+                return Err(publish_err("release", st, &v));
+            }
+            // Deleting a release keeps its git tag; remove it too so the version can be reused.
+            let (st, v) = self.send("DELETE", &self.repo_url(&format!("/git/refs/tags/{tag}")), "application/json", Vec::new())?;
+            if st != 204 && st != 404 && st != 422 {
+                return Err(publish_err("tag", st, &v));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// True for release tags of pack `id` (`<id>-v<x.y.z>`), not of a pack whose id merely starts the same.
+fn is_release_of(tag: &str, id: &str) -> bool {
+    tag.strip_prefix(id).and_then(|rest| rest.strip_prefix("-v")).is_some_and(is_semver)
 }
 
 /// Download → verify → check id/version inside → import. The temporary file is always removed.
@@ -606,6 +664,61 @@ mod tests {
         let log = seen.lock().unwrap();
         assert!(log[1].starts_with("DELETE /repos/NaukaPWR/giganauka-paczki/releases/assets/9"));
         assert!(log[2].starts_with("POST /repos/NaukaPWR/giganauka-paczki/releases/7/assets"));
+    }
+
+    #[test]
+    fn withdraw_removes_the_entry_then_every_release_and_tag_of_the_pack() {
+        let demo = json!({ "id": "demo-elektrotechnika", "title": "Demo", "version": "1.0.1" });
+        let other = json!({ "id": "pwr-w5-oze", "title": "OZE", "version": "1.0.0" });
+        let idx = base64::engine::general_purpose::STANDARD.encode(json!({ "format": FORMAT, "packs": [demo, other] }).to_string());
+        let releases = json!([
+            { "id": 1, "tag_name": "demo-elektrotechnika-v1.0.0" },
+            { "id": 2, "tag_name": "demo-elektrotechnika-extra-v1.0.0" },
+            { "id": 3, "tag_name": "pwr-w5-oze-v1.0.0" },
+            { "id": 4, "tag_name": "demo-elektrotechnika-v1.0.1" },
+        ]);
+        let (base, seen) = fake_server(vec![
+            (200, leak(json!({ "sha": "i1", "content": idx }).to_string())),
+            (200, r#"{}"#),
+            (200, leak(releases.to_string())),
+            (204, ""),
+            (204, ""),
+            (404, r#"{"message":"Not Found"}"#),
+            (422, r#"{"message":"Reference does not exist"}"#),
+        ]);
+        let ag = agent();
+        let ep = Endpoints::single(&base);
+        client(&ag, &ep).withdraw("demo-elektrotechnika").unwrap();
+        let log = seen.lock().unwrap();
+        assert_eq!(log.len(), 7, "{log:?}");
+        let put = &log[1];
+        assert!(put.starts_with("PUT /repos/NaukaPWR/giganauka-paczki/contents/index.json") && put.contains("\"sha\":\"i1\""));
+        let content = put.split("\"content\":\"").nth(1).unwrap().split('"').next().unwrap();
+        let new_index: Value = serde_json::from_slice(&base64::engine::general_purpose::STANDARD.decode(content).unwrap()).unwrap();
+        assert_eq!(new_index["packs"].as_array().unwrap().len(), 1);
+        assert_eq!(new_index["packs"][0]["id"], "pwr-w5-oze");
+        assert!(log[2].starts_with("GET /repos/NaukaPWR/giganauka-paczki/releases?per_page=100&page=1"));
+        assert!(log[3].starts_with("DELETE /repos/NaukaPWR/giganauka-paczki/releases/1 "));
+        assert!(log[4].starts_with("DELETE /repos/NaukaPWR/giganauka-paczki/git/refs/tags/demo-elektrotechnika-v1.0.0 "));
+        assert!(log[5].starts_with("DELETE /repos/NaukaPWR/giganauka-paczki/releases/4 "));
+        assert!(log[6].starts_with("DELETE /repos/NaukaPWR/giganauka-paczki/git/refs/tags/demo-elektrotechnika-v1.0.1 "));
+        drop(log);
+
+        // Running it again after everything is gone writes nothing.
+        let idx = base64::engine::general_purpose::STANDARD.encode(json!({ "format": FORMAT, "packs": [other] }).to_string());
+        let (base, seen) = fake_server(vec![(200, leak(json!({ "sha": "i2", "content": idx }).to_string())), (200, "[]")]);
+        let ep = Endpoints::single(&base);
+        client(&ag, &ep).withdraw("demo-elektrotechnika").unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn release_tags_belong_only_to_their_own_pack() {
+        assert!(is_release_of("oze-v1.2.3", "oze"));
+        assert!(!is_release_of("oze-extra-v1.0.0", "oze"));
+        assert!(!is_release_of("oze-v2-v1.0.0", "oze"));
+        assert!(!is_release_of("oze-v1.0", "oze"));
+        assert!(!is_release_of("v0.1.0", "oze"));
     }
 
     #[test]

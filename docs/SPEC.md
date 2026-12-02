@@ -318,6 +318,12 @@ Windows jako argument startowy, a gdy aplikacja już działa, `tauri-plugin-sing
   eksport z podbiciem wersji → Release z tagiem `<id>-v<wersja>` (tworzony, jeśli go nie ma) → asset `<id>-<wersja>.gnpack`
   (pomijany, jeśli identyczny już jest; uszkodzony jest usuwany i wgrywany ponownie) → wpis w `index.json` (podmiana po `id`, ponowienie przy konflikcie).
   Ta sama wersja z inną treścią jest odrzucana („podbij wersję”). Po błędzie ponowna publikacja z „bez zmiany” dokańcza brakujące kroki.
+- **Wycofanie z katalogu** (zakładka „Paczki od roku”, tylko z zapisem do `giganauka-paczki`, z potwierdzeniem): najpierw usunięcie wpisu z `index.json`,
+  potem wszystkich wydań tej paczki (tagi `<id>-v<x.y.z>`, wszystkie wersje) razem z tagami. Ponowienie po błędzie dokańcza brakujące kroki.
+  Zainstalowane kopie u znajomych i ich postęp zostają.
+- **Usunięcie paczki z biblioteki** (dół ekranu paczki, z potwierdzeniem): usuwa folder paczki tylko z tego komputera.
+  Opcjonalnie (domyślnie wyłączone) usuwa też jej postęp: pudełka Leitnera i historię kolosów. Historia odpowiedzi zostaje, więc XP, seria dni
+  i odznaki się nie zmieniają.
 
 ## 8. Pipeline: materiał → paczka
 

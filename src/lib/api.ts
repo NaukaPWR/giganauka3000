@@ -27,6 +27,7 @@ import type {
 export const importPack = (path: string) => invoke<PackSummary>("import_pack", { path });
 export const listPacks = () => invoke<PackSummary[]>("list_packs");
 export const getPack = (id: string) => invoke<LoadedPack>("get_pack", { id });
+export const deletePack = (id: string, forgetProgress: boolean) => invoke<void>("delete_pack", { id, forgetProgress });
 export const loadStudyState = () => invoke<StudyState>("load_study_state");
 /** `combo` = correct answers in a row right before this one in the session. */
 export const recordAnswer = (packId: string, itemId: string, outcome: Outcome, combo: number) =>
@@ -83,6 +84,7 @@ export interface DownloadProgress {
 }
 export const catalogCanPublish = () => invoke<boolean>("catalog_can_publish").catch(() => false);
 /** Owners only: export + release + asset + index.json. Repeat with bump "none" after a failure. */
+export const catalogWithdraw = (id: string) => invoke<void>("catalog_withdraw", { id });
 export const catalogPublish = (key: string, bump: Bump, install: boolean) => invoke<CatalogEntry>("catalog_publish", { key, bump, install });
 export const onCatalogProgress = (cb: (p: DownloadProgress) => void) => listen<DownloadProgress>("catalog-progress", (e) => cb(e.payload));
 

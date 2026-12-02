@@ -83,6 +83,17 @@ export const pl = {
     downloading: (pct: number) => `Pobieram… ${pct}%`,
     verifying: "Sprawdzam…",
     done: (title: string) => `Gotowe! „${title}” jest w Twoich paczkach.`,
+    withdraw: {
+      open: "Wycofaj z katalogu",
+      question: (title: string) => `Wycofać „${title}” z katalogu?`,
+      detail: "Usunie wpis z index.json i wszystkie wydania tej paczki na GitHubie. Znajomi przestaną ją widzieć w „Paczkach od roku”, ale zainstalowane kopie i ich postęp zostają.",
+      confirm: "Wycofaj",
+      busy: "Wycofuję…",
+      cancel: "Anuluj",
+      done: (title: string) => `Wycofano „${title}” z katalogu.`,
+      failedStep: (step: string) =>
+        `Wycofanie zatrzymało się (${step === "index" ? "wpis w index.json" : step === "tag" ? "usuwanie tagu" : "usuwanie wydania"}). Kliknij jeszcze raz, żeby dokończyć.`,
+    },
     errors: {
       notLoggedIn: "Najpierw zaloguj się przez GitHub (zakładka Znajomi).",
       noAccess: "Nie masz dostępu do katalogu paczek. Poproś o dodanie do zespołu „znajomi” w NaukaPWR.",
@@ -189,6 +200,20 @@ export const pl = {
     tagBehind: "Do nadrobienia",
     ungrouped: "Pozostałe działy",
     loadFailed: "Nie udało się otworzyć tej paczki.",
+    delete: {
+      open: "Usuń paczkę z biblioteki",
+      title: "Usunąć paczkę?",
+      lead: (title: string) => `„${title}” zniknie z biblioteki na tym komputerze.`,
+      scope: "Usuwasz ją tylko z tego komputera: nie znika z katalogu „Paczki od roku” ani z pliku .gnpack, więc możesz ją wgrać ponownie.",
+      forget: "Usuń też postęp nauki tej paczki (pudełka powtórek i historię kolosów)",
+      keeps: "XP, seria dni i odznaki zostają w każdym przypadku.",
+      keepsProgress: "Postęp zostaje: po ponownym pobraniu paczki wrócisz do swoich pudełek.",
+      confirm: "Usuń paczkę",
+      busy: "Usuwam…",
+      cancel: "Anuluj",
+      failed: "Nie udało się usunąć paczki.",
+      done: (title: string) => `Usunięto „${title}” z biblioteki.`,
+    },
   },
 
   notes: {
