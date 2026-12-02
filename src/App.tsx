@@ -5,7 +5,7 @@ import { ErrorBox } from "./components/ErrorBox";
 import { TopBar } from "./components/TopBar";
 import { pl } from "./i18n/pl";
 import { Toasts, type Toast } from "./components/Toasts";
-import { getPack, importPack, listPacks, loadStudyState, socialNote, socialSyncQuiet } from "./lib/api";
+import { getPack, importPack, listPacks, loadStudyState, onOpenFiles, socialNote, socialSyncQuiet, takePendingOpens } from "./lib/api";
 import { badgeTitle } from "./lib/badges";
 import { describeError, type ErrorView } from "./lib/errors";
 import type { ExamResult, LoadedPack, PackSummary, RecordResult, StudyState } from "./lib/types";
@@ -109,6 +109,26 @@ function App() {
   // Keep the latest handler for the drag & drop listener registered once.
   const importRef = useRef(importFiles);
   importRef.current = importFiles;
+
+  // Files double-clicked in Finder / Explorer: queued in Rust, imported here.
+  useEffect(() => {
+    const importPending = () =>
+      takePendingOpens()
+        .then((paths) => {
+          if (paths.length) return importRef.current(paths);
+        })
+        .catch((e) => console.error("take_pending_opens failed", e));
+    void importPending();
+    let stop: (() => void) | undefined;
+    let disposed = false;
+    onOpenFiles(() => void importPending())
+      .then((fn) => (disposed ? fn() : (stop = fn)))
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      stop?.();
+    };
+  }, []);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;

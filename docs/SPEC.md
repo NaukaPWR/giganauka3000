@@ -276,6 +276,12 @@ Paczki trzymane są jako **assety Releases**, nie jako pliki w repo. Paczki ze s
 - Odebranie dostępu = usunięcie osoby z organizacji.
 - Bez logowania aplikacja działa w pełni z ręcznie importowanymi plikami `.gnpack`.
 
+### Otwieranie plików `.gnpack`
+
+Instalator rejestruje rozszerzenie `.gnpack` („Paczka giganauka”, typ `com.giganauka.gnpack` na macOS).
+Podwójne kliknięcie albo „Otwórz za pomocą” uruchamia zwykły import z walidacją. macOS przekazuje plik zdarzeniem (także do działającej aplikacji);
+Windows jako argument startowy, a gdy aplikacja już działa, `tauri-plugin-single-instance` przekazuje go do otwartego okna.
+
 ### Instalatory i aktualizacje
 
 - **Buildy:** GitHub Actions → `.dmg` (macOS, universal) i `.msi`/`.exe` (Windows) w Releases publicznego repo.

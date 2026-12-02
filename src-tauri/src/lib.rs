@@ -28,6 +28,40 @@ struct AppState {
     data_dir: PathBuf,
 }
 
+// ------------------------------------------------------------------ opening .gnpack files (M7)
+
+/// `.gnpack` files opened from the system (double click, "Open with") waiting for the UI.
+/// A global, not app state: macOS can deliver the open event before `setup` has run.
+static PENDING_OPENS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Existing `.gnpack` files among command-line arguments or opened paths.
+fn gnpack_paths(args: impl IntoIterator<Item = String>) -> Vec<String> {
+    args.into_iter()
+        .filter(|a| a.to_lowercase().ends_with(".gnpack") && std::path::Path::new(a).is_file())
+        .collect()
+}
+
+/// Queues files for import and tells the UI (which then calls `take_pending_opens`).
+fn queue_open(app: &tauri::AppHandle, paths: Vec<String>) {
+    use tauri::Emitter;
+    if paths.is_empty() {
+        return;
+    }
+    PENDING_OPENS.lock().unwrap_or_else(|e| e.into_inner()).extend(paths);
+    let _ = app.emit("open-files", ());
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// Files opened from the system since the last call (each is returned once).
+#[tauri::command]
+fn take_pending_opens() -> Vec<String> {
+    std::mem::take(&mut *PENDING_OPENS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 // ------------------------------------------------------------------ pack catalog (M7)
 
 #[derive(Serialize)]
@@ -642,9 +676,33 @@ async fn get_activity(state: State<'_, AppState>, days: u32) -> Result<Vec<DayAc
     state.study.activity(days.clamp(1, 366), Local::now().date_naive())
 }
 
+#[cfg(test)]
+mod open_tests {
+    use super::gnpack_paths;
+
+    #[test]
+    fn only_existing_gnpack_files_are_opened() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pack = tmp.path().join("Paczka.GNPACK");
+        std::fs::write(&pack, b"x").unwrap();
+        let other = tmp.path().join("notatki.txt");
+        std::fs::write(&other, b"x").unwrap();
+        let args = vec![
+            "--flag".to_string(),
+            pack.to_string_lossy().to_string(),
+            other.to_string_lossy().to_string(),
+            tmp.path().join("brak.gnpack").to_string_lossy().to_string(),
+        ];
+        assert_eq!(gnpack_paths(args), vec![pack.to_string_lossy().to_string()]);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Must come first: a second launch (Windows: double click on a .gnpack while the app
+        // runs) hands its arguments to the running instance instead of opening a new window.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| queue_open(app, gnpack_paths(argv.into_iter().skip(1)))))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -661,6 +719,8 @@ pub fn run() {
                 social_cache: data.join("social-cache.json"),
                 data_dir: data.clone(),
             });
+            // Windows (and Linux) pass the double-clicked file as an argument at start.
+            queue_open(app.handle(), gnpack_paths(std::env::args().skip(1)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -700,8 +760,17 @@ pub fn run() {
             catalog_list,
             catalog_download,
             catalog_can_publish,
-            catalog_publish
+            catalog_publish,
+            take_pending_opens
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            // macOS delivers double-clicked / "Open with" files as an event, also while running.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                let paths = urls.into_iter().filter_map(|u| u.to_file_path().ok()).map(|p| p.to_string_lossy().to_string());
+                queue_open(_app, gnpack_paths(paths));
+            }
+        });
 }

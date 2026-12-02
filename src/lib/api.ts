@@ -58,6 +58,10 @@ export const socialSync = (reason: SyncReason) => invoke<FriendsData>("social_sy
 export const socialSyncQuiet = (reason: SyncReason) => socialSync(reason).catch(() => null);
 export const socialDeleteMine = () => invoke<FriendsData>("social_delete_mine");
 
+// .gnpack files opened from the system (double click / "Open with")
+export const takePendingOpens = () => invoke<string[]>("take_pending_opens");
+export const onOpenFiles = (cb: () => void) => listen("open-files", () => cb());
+
 // Pack catalog (M7): NaukaPWR/giganauka-paczki
 export const catalogList = () => invoke<CatalogList>("catalog_list");
 export const catalogDownload = (id: string) => invoke<PackSummary>("catalog_download", { id });

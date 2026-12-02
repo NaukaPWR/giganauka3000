@@ -29,6 +29,7 @@ ureq = { version = "3.5.0", default-features = false, features = ["rustls", "jso
 keyring = { version = "3.6.3", features = ["apple-native", "windows-native"] }
 base64 = "0.23.1"
 sha2 = "0.10.9"
+tauri-plugin-single-instance = "2.5.3"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
