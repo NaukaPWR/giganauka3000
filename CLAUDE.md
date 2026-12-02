@@ -15,7 +15,7 @@ Pełna specyfikacja: **`docs/SPEC.md`**. Czytaj ją przed każdym nowym etapem.
 
 - `npm install`: zależności
 - `npm run tauri dev`: uruchomienie w trybie deweloperskim
-- `npm run tauri build`: lokalny build (macOS)
+- `npm run tauri build`: lokalny build (macOS, bez artefaktów updatera; te włącza tylko CI przez `src-tauri/tauri.updater.conf.json`)
 - `npm test`: testy jednostkowe UI (vitest); `cargo test` w `src-tauri/`: testy rdzenia (import, walidacja, postęp)
 - Buildy Windows robi wyłącznie GitHub Actions, lokalnie budujemy tylko na Macu.
 - `python3 tools/validate_pack.py examples/demo`: walidacja paczki (wymaga `pip install -r tools/requirements.txt`)
@@ -63,3 +63,4 @@ docs/SPEC.md      specyfikacja
 - [x] M5 Schematy: `hotspot`, `fill_schematic` z oceną częściową, `sketch` na canvasie, 42 symbole wbudowane, kontrole symboli i obszarów przy imporcie
 - [ ] M6 Edytor: zaimplementowany (szkice w `drafts/`, formularze wszystkich typów z podglądem, edytory obszarów i luk, notatki, kolos, symbole, eksport z podbiciem wersji); czeka na ręczny test w oknie aplikacji
 - [ ] M6.5 Znajomi: zaimplementowane (logowanie device flow, podsumowanie i podgląd, publikacja/pobieranie/usuwanie przez Contents API, cache offline, ekran z rankingiem, seriami, wspólnymi paczkami i feedem); logowanie i podgląd sprawdzone ręcznie, publikacja czeka na test z drugim kontem
+- [ ] M7 Dystrybucja: zaimplementowane (katalog „Paczki od roku” z weryfikacją sha256, publikacja z edytora, skojarzenie `.gnpack`, kopia postępu `.gnpostep`, podpisany auto-update, workflow wydań, README); pobieranie paczki sprawdzone ręcznie, pierwsze wydanie czeka na repo `NaukaPWR/giganauka3000`, sekrety updatera i tag
